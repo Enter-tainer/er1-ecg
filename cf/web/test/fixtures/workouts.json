@@ -1,0 +1,9 @@
+{
+  "workouts": [
+    { "uuid": "00000000-0000-4000-8000-000000000001", "startTs": 1792281600.25, "endTs": 1792285200.25, "activityType": 37, "durationS": 3500, "source": "test.watch", "sourceName": "测试手表", "capturedAt": 1792300000000, "syncedAt": 1792300000001 },
+    { "uuid": "00000000-0000-4000-8000-000000000002", "startTs": 1792281900, "endTs": 1792284600, "activityType": 13, "durationS": 2700, "source": "test.thirdparty", "sourceName": "测试第三方", "capturedAt": 1792300000000, "syncedAt": 1792300000001 },
+    { "uuid": "00000000-0000-4000-8000-000000000003", "startTs": 1792282500, "endTs": 1792284000, "activityType": 50, "durationS": 1500, "source": "test.strength", "sourceName": "<测试来源>", "capturedAt": 1792300000000, "syncedAt": 1792300000001 },
+    { "uuid": "00000000-0000-4000-8000-000000000004", "startTs": 1792251000, "endTs": 1792255200, "activityType": 52, "durationS": 4200, "source": "test.crossday", "sourceName": "跨日测试", "capturedAt": 1792300000000, "syncedAt": 1792300000001 }
+  ],
+  "count": 4
+}

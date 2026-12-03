@@ -1,0 +1,15 @@
+[package]
+name = "ecg-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "C ABI 边界：把 ecg-core 的流式 R 峰检测暴露给 iOS/Swift（staticlib，不含 parquet）"
+
+[lib]
+name = "ecg_ffi"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+# 关键：default-features = false 关掉 parquet，
+# 否则 zstd（C 代码）会挡在 iOS 交叉编译前面。
+ecg-core = { path = "../ecg-core", default-features = false }

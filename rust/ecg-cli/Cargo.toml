@@ -1,0 +1,10 @@
+[package]
+name = "ecg-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "原生命令行：ER1 .dat → parquet 目录（回刷 R2 / golden 对账用）"
+
+[dependencies]
+ecg-core = { path = "../ecg-core" }
+parquet = { version = "57", default-features = false, features = ["zstd", "snap"] }

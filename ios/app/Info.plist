@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>zh_CN</string>
+	<key>CFBundleDisplayName</key>
+	<string>ER1 RR 桥</string>
+	<key>CFBundleExecutable</key>
+	<string>ER1RRBridge</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.mgt.er1rrbridge</string>
+	<key>CFBundleIconFiles</key>
+	<array>
+		<string>AppIcon60x60</string>
+	</array>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>ER1RRBridge</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>ER1WorkerBaseURL</key>
+	<string></string>
+	<key>ER1AccessClientID</key>
+	<string></string>
+	<key>ER1BuildTime</key>
+	<string>dev</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.healthcare-fitness</string>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>MinimumOSVersion</key>
+	<string>14.0</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>需要蓝牙连接 ER1 心电贴读取实时波形，并把心率/RR 间期广播给手表或同机 HRV App。</string>
+	<key>NSBluetoothPeripheralUsageDescription</key>
+	<string>需要蓝牙把手机模拟成标准心率带（0x180D），供手表或 HRV App 订阅心率与 RR 间期。</string>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>UIWindowSceneSessionRoleApplication</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>Default Configuration</string>
+					<key>UISceneDelegateClassName</key>
+					<string>SceneDelegate</string>
+				</dict>
+			</array>
+		</dict>
+	</dict>
+	<key>UIApplicationSupportsIndirectInputEvents</key>
+	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>bluetooth-central</string>
+		<string>bluetooth-peripheral</string>
+		<string>fetch</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.mgt.er1rrbridge.sleep-sync</string>
+		<string>com.mgt.er1rrbridge.workout-sync</string>
+	</array>
+	<key>UIDeviceFamily</key>
+	<array>
+		<integer>1</integer>
+	</array>
+	<key>UILaunchScreen</key>
+	<dict/>
+	<key>UIRequiredDeviceCapabilities</key>
+	<array>
+		<string>bluetooth-le</string>
+	</array>
+	<key>UIStatusBarStyle</key>
+	<string>UIStatusBarStyleLightContent</string>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+	<key>UIViewControllerBasedStatusBarAppearance</key>
+	<false/>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>把心电贴片测到的心率、HRV 写入「健康」，用于长期趋势记录。</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>读取「健康」中的心率、睡眠与体能训练：心率用于与贴片测量对照；睡眠分期及训练类型、起止时间、时长和来源可同步到你配置的 ECG 看板，用于对齐时间轴。只读取，不修改健康记录；锻炼同步不读取手表心率或 GPS 路线。</string></dict>
+</plist>

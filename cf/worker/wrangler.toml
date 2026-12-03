@@ -1,0 +1,64 @@
+#:schema node_modules/wrangler/config-schema.json
+# ECG 数据湖 Worker（Cloudflare）
+#
+# 形态：单个 Worker 同时承担三件事
+#   1) /api/*  —— D1 catalog 读写 + R2 流式写入（PUT /api/obj/*）
+#   2) /f/*    —— R2 Range 代理（浏览器 DuckDB-WASM 直接读 parquet 字节）
+#   3) 静态站  —— 托管 cf/web 的构建产物（同源，因此不需要 CORS）
+#
+# 鉴权：全部动态路由都在 Cloudflare Access 之后。Access 在边缘校验 cookie 后
+# 注入 Cf-Access-Jwt-Assertion 头，Worker 再用 WebCrypto 自校验一遍（src/auth.ts），
+# 防止有人绕过 Access 直连 Worker（例如 workers.dev 子域暴露时）。
+#
+# 本地开发不需要 Cloudflare 账号：wrangler dev 默认 miniflare 本地模式，
+# R2/D1 都跑在 .wrangler/state 下的本地模拟里。
+
+name = "er1-ecg"
+main = "src/index.ts"
+compatibility_date = "2025-06-01"
+
+# 托管前端静态站。目录指向 cf/web 的构建产物；文件由 assets 层直接返回，
+# 只有 /api/* 与 /f/* 会进 Worker（run_worker_first）。
+# 注意：`pnpm dev` / `pnpm typecheck` 不依赖该目录存在；`wrangler dev` 需要它存在
+# （没有就 `pnpm --dir ../web build`，或临时 `mkdir ../web/dist`）。
+[assets]
+directory = "../web/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/f/*"]
+
+# R2：唯一事实来源（parquet 自解释，不依赖任何外部状态）
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "er1-ecg"
+
+# D1：纯 catalog 索引，几千行量级，不随数据增长
+# 本地 dev 用占位 database_id 即可；上线前用 `wrangler d1 create lepu-catalog`
+# 拿到的真实 id 替换下面这行（见 README §部署）。
+[[d1_databases]]
+binding = "DB"
+database_name = "lepu-catalog"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+[vars]
+# 生产默认关闭本地免鉴权后门。只有 `wrangler dev --var DEV_NO_AUTH:1` 会打开它，
+# 且 src/auth.ts 额外要求请求 host 是 localhost/127.0.0.1/[::1] 才生效，
+# 所以即使这个 var 被误配成 "1" 部署到线上，公网请求仍然会 401。
+DEV_NO_AUTH = "0"
+
+# Cloudflare Access 应用配置。
+#
+# 为什么用 [vars] 而不是 `wrangler secret put`：
+#   这两个值**都不是机密** —— 团队域名是公开的，AUD 本来就写在每个 Access JWT 的
+#   `aud` claim 里（安全性来自 RS256 签名校验，不靠隐藏 AUD）。
+#   放 [vars] 的好处是配置可复现：clone 下来 `wrangler deploy` 就能用，
+#   不需要谁再手动补一遍 secret。两者不能混用（同名会报 Binding name already in use）。
+#
+# 取值来源（2026-10-30 实测）：对线上域名发一个未登录请求，从 302 的 Location 拿团队域名，
+# 再解它带的 meta JWT：`aud` 就是 Application Audience Tag，`hostname` 是应用绑定的域名。
+ACCESS_TEAM_DOMAIN = "https://<your-team>.cloudflareaccess.com"
+POLICY_AUD = "REPLACE_WITH_YOUR_ACCESS_AUD"
+
+# 可选：自定义域名。Access 应用必须绑在**同一个**域名上，否则 Access 的 cookie
+# 和 JWT 不会带到 Worker。workers.dev 子域不适合做生产入口（Access 无法保护它）。
+# routes = [{ pattern = "ecg.example.com", custom_domain = true }]

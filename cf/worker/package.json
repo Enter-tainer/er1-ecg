@@ -1,0 +1,33 @@
+{
+  "name": "lepu-cf-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "ECG 数据湖 Worker：R2 对象写入 + Range 代理 + D1 catalog 事务提交 + CF Access 鉴权",
+  "scripts": {
+    "dev": "wrangler dev --var DEV_NO_AUTH:1",
+    "dev:auth": "wrangler dev",
+    "dev:api": "wrangler dev --var DEV_NO_AUTH:1 --assets test",
+    "db:local": "wrangler d1 execute DB --local --file=schema.sql && wrangler d1 execute DB --local --file=schema_daily.sql",
+    "db:remote": "wrangler d1 execute DB --remote --file=schema.sql && wrangler d1 execute DB --remote --file=schema_daily.sql",
+    "typecheck": "tsc --noEmit",
+    "test:auth": "node test/auth.mjs",
+    "test": "node test/auth.mjs && node test/sleep.mjs && node test/workout.mjs",
+    "test:workout": "node test/workout.mjs",
+    "test:sleep": "node test/sleep.mjs",
+    "smoke": "node test/smoke.mjs",
+    "deploy": "wrangler deploy",
+    "deploy:dry": "wrangler deploy --dry-run"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261023.1",
+    "typescript": "^5.7.2",
+    "wrangler": "^4.0.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "workerd"
+    ]
+  }
+}

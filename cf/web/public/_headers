@@ -1,0 +1,15 @@
+# 入口 HTML 必须每次校验：否则部署新版后浏览器可能拿旧 index.html 去配新资源
+# （或反之），表现就是白屏。带 hash 的 assets 可以长缓存，任何 .html 都不行。
+# 用 *.html 而不是逐个列：multiday.html / upload.html 也在内（以前它们只吃
+# Workers 默认的 `public, max-age=0, must-revalidate`，行为对但看不见意图）。
+/*.html
+  Cache-Control: no-cache, must-revalidate
+
+/
+  Cache-Control: no-cache, must-revalidate
+
+# 带内容 hash 的构建产物：一年长缓存是安全的。
+# 注意：**不要**加一条 `/*` —— 规则命中多条时同名头会被逗号拼接，
+# `Cache-Control` 拼出两个 max-age 后按 RFC 9111 取第一个值，静默失效。
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

@@ -1,0 +1,19 @@
+# 统一用 LF 入库并在各平台检出 LF：仓库同时含 Rust / TS / Python / C / Swift，
+# 混用 CRLF 会让 golden 测试和字节级对拍莫名其妙地失败。
+* text=auto eol=lf
+
+# 测试基准数据：按字节保存，绝不做行尾转换 —— 这些文件是"逐点相等"的对拍依据，
+# 一次 CRLF↔LF 就够了让 golden 对不上，而根因极难查。
+ios/core/tests/golden/**    -text
+rust/ecg-core/tests/fixtures/**  -text
+
+# 二进制：不要做行尾转换、不要在 diff 里当文本
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.ico  binary
+*.dat  binary
+*.bin  binary
+*.wasm binary
+*.webm binary
+*.zip  binary

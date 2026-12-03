@@ -1,0 +1,18 @@
+menu "ER1 心率桥"
+
+    config ER1_REAL_MODE
+        bool "真实模式：BLE 中央连接 ER1 拉波形"
+        default n
+        help
+            关闭（默认）= 演示模式，用合成心电驱动，可在 esp-emu 模拟器里空跑。
+            打开 = 用 NimBLE central 连 ER1 私有服务，需要真实设备。
+
+    config ER1_SAMPLE_RATE
+        int "心电采样率 (Hz)"
+        range 100 200
+        default 125
+        help
+            ER1 的 RT_DATA 每块 128 点；125 与 128 两套滤波器系数都已内置。
+            若实测确认是 128 Hz，把这里改成 128。
+
+endmenu

@@ -1,0 +1,192 @@
+# =============================================================================
+# project.yml — ER1RRBridge 的 XcodeGen 声明（**唯一**工程来源）
+#
+# 背景（TECH-40 v35）：v33/v34 的打包链是「clang 一条命令 + zip」，
+# Swift 混编靠 build_local.sh 里手工跑 `swiftc -parse-as-library` 产出
+# libER1Swift.a 再塞给 build_ipa.sh。v35 起改用 XcodeGen 工程：
+#   ios/project.yml  --xcodegen generate-->  ios/ER1RRBridge.xcodeproj
+#   --xcodebuild-->  未签名 device IPA --~/taobao-cert/resign.sh--> 真机
+# `.xcodeproj` 是生成物，不入库（见仓库根 .gitignore）。
+#
+# 用法（Mac / 仓库根）：
+#   bash ios/toolchain/xcodebuild_ipa.sh        # 真机未签名 IPA → out/tech40/ER1RRBridge-xcode-<n>.ipa
+#   bash ios/toolchain/xcodebuild_sim.sh        # 模拟器 .app（截图用）→ out/tech40/sim/ER1RRBridge.app
+#   xcodegen generate --spec ios/project.yml --project ios   # 只重建工程
+#
+# 参照本机另一个工程 C:\Users\<you>\Desktop\proj\untracker 的 project.yml / tools/*.sh 写法。
+#
+# 【不要改业务代码来迁就工程】BLE / 实时 / HealthKit / HRS / 日志一条链路都不能少；
+# 这里只声明「怎么把现有 ios/app + ios/core 编成 ER1RRBridge.app」。
+# =============================================================================
+name: ER1RRBridge
+
+options:
+  bundleIdPrefix: com.mgt
+  deploymentTarget:
+    iOS: "16.0"          # v24 起就用 iOS 16（UICellAccessoryLabel 等）；与 -t arm64-apple-ios16.0 一致
+  createIntermediateGroups: true
+  groupSortPosition: top
+  developmentLanguage: zh_CN    # Info.plist 的 CFBundleDevelopmentRegion 也是 zh_CN
+  minimumXcodeGenVersion: "2.38"
+
+settings:
+  base:
+    # ---- 语言 / 部署版本 ----------------------------------------------------
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    MARKETING_VERSION: "0.1.0"          # Info.plist CFBundleShortVersionString（同值）
+    CURRENT_PROJECT_VERSION: "1"        # Info.plist CFBundleVersion（同值）
+    GCC_C_LANGUAGE_STANDARD: gnu99      # ios/core 是 C99（er1_*.c）
+    CLANG_ENABLE_OBJC_ARC: YES
+    CLANG_ENABLE_MODULES: YES
+    SWIFT_STRICT_CONCURRENCY: minimal   # Swift 5 语言模式；SwiftUI 层是 @MainActor 单线程模型
+
+    # ---- 签名 ---------------------------------------------------------------
+    # 默认未签名：真机 IPA 由 ~/taobao-cert/resign.sh 重签（entitlements 也在那一步注入）。
+    # 想用 Xcode 直接签名时，在命令行覆盖这几项即可（见 ios/toolchain/xcodebuild_ipa.sh 头注）。
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGNING_ALLOWED: NO
+    CODE_SIGNING_REQUIRED: NO
+
+    # ---- 其它 ---------------------------------------------------------------
+    TARGETED_DEVICE_FAMILY: "1"         # 仅 iPhone（Info.plist UIDeviceFamily=[1]）
+    ENABLE_USER_SCRIPT_SANDBOXING: NO   # 将来加 Run Script 时可写产物目录（本工程当前没有脚本阶段）
+
+  configs:
+    Debug:
+      GCC_OPTIMIZATION_LEVEL: "0"
+      SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+      DEBUG_INFORMATION_FORMAT: dwarf
+      ONLY_ACTIVE_ARCH: YES
+      # 模拟器 demo 注入（ER1_DEMO_STATE / ER1_UX_LIVE_DEMO / UIDemoState）全在 #if DEBUG 里，
+      # 旧的 sim_build.sh 是显式 -DDEBUG=1；这里让 Debug 配置自带 DEBUG。
+      GCC_PREPROCESSOR_DEFINITIONS: ["$(inherited)", "DEBUG=1"]
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: ["$(inherited)", "DEBUG"]
+    Release:
+      GCC_OPTIMIZATION_LEVEL: "s"
+      SWIFT_OPTIMIZATION_LEVEL: "-O"
+      DEBUG_INFORMATION_FORMAT: "dwarf-with-dsym"
+      ENABLE_NS_ASSERTIONS: NO
+      VALIDATE_PRODUCT: YES
+
+targets:
+  ER1RRBridge:
+    type: application
+    platform: iOS
+    sources:
+      # ---- App 层（UI / BLE / HealthKit / 日志）------------------------------
+      - path: app
+        excludes:
+          - "Info.plist"                 # 只由 INFOPLIST_FILE 引用，不进 Copy Bundle Resources
+          - "*.sh"                       # 【坑】XcodeGen 会把目录里的非源码文件当资源打进 .app：
+                                         # 实测 build_local.sh 被拷进 Payload/ER1RRBridge.app/ 根目录。
+                                         # 旧链（build_ipa.sh）只 stage *.m/*.h/Info.plist，这里对齐。
+          - "*.entitlements"             # 只由 CODE_SIGN_ENTITLEMENTS 引用
+          - "*.md"
+          - ".DS_Store"
+          - ".build"                     # 旧链（build_local.sh/sim_build.sh）的中间产物目录
+          - "_dev_core_stub"             # 开发期桩：正式产物必须零 fallback
+          # v33/v34 已用 build_ipa.sh -x 排除的 UIKit 旧页：文件留在仓库做对照，不进真机包。
+          # 主页/设置页现在是 SwiftUI（ContentView.swift / SettingsView.swift），
+          # 再编 UIKit 版会让二进制里存在两套 UI。
+          - "RecordSyncViewController.m" # 记录页（ER1 → 手机回读/上传）已停用
+          - "BridgeViewController.m"     # v33 的 UIKit 主页
+          - "SettingsViewController.m"   # v33 的 UIKit 设置页
+          - "ER1ListKit.m"               # UIKit 列表外观工具（只被上面几页用）
+      # ---- C 引擎 -----------------------------------------------------------
+      - path: core
+        excludes:
+          - "rpeak.c"                    # 算法已迁 rust/ecg-ffi（libecg_ffi.a）
+          - "hrv.c"
+          - "tests"                      # 单测/CLI 里有 main()，只单独取 er1_sim.c（下面一条）
+      # 模拟器真路径的设备模拟器（SimEr1Transport.m 在 #if TARGET_OS_SIMULATOR 里用它）。
+      # 纯 C99、无平台依赖；真机包里编进来也是死代码（不增加行为差异）。
+      - path: core/tests/er1_sim.c
+      # ---- 资源（App 图标：png 直接放 .app 根 + Info.plist CFBundleIconFiles）--
+      # 不能用 Assets.xcassets：现有 Info.plist 用 CFBundleIconFiles + 根目录 png，
+      # 且 build_ipa.sh 明确警示过「有 CFBundleIconName 但没有 Assets.car = 白图标」。
+      - path: assets/AppIcon60x60@2x.png
+        buildPhase: resources
+      - path: assets/AppIcon60x60@3x.png
+        buildPhase: resources
+
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mgt.er1rrbridge   # 与现网一致；resign.sh / 装机脚本依赖它
+        PRODUCT_NAME: ER1RRBridge
+        # 【坑】这里必须再写一次 TARGETED_DEVICE_FAMILY：XcodeGen 会给 iOS target 注入默认值 "1,2"，
+        # 覆盖 project settings 里的 "1"；而 Xcode 的 ProcessInfoPlistFile 会用这个设置**覆写**
+        # Info.plist 的 UIDeviceFamily（实测：只写 project 级时产物变成 [1,2]，iPad 也能装）。
+        # 源 Info.plist 是 iPhone-only（UIDeviceFamily=[1]），这里对齐。
+        TARGETED_DEVICE_FAMILY: "1"
+        INFOPLIST_FILE: app/Info.plist                   # 现有 plist 原样引用（内容不改）
+        CODE_SIGN_ENTITLEMENTS: app/ER1RRBridge.entitlements
+        SWIFT_OBJC_BRIDGING_HEADER: app/ER1Bridging.h    # SwiftUI ↔ ObjC 的唯一桥（只给 Swift 用）
+
+        HEADER_SEARCH_PATHS:
+          - "$(inherited)"
+          - "$(SRCROOT)/app"
+          - "$(SRCROOT)/core"
+          - "$(SRCROOT)/core/tests"                      # er1_sim.h
+          - "$(SRCROOT)/../rust/ecg-ingest-ffi/include"  # 正式 FFI 头（ecg_ingest_ffi.h）
+          - "$(SRCROOT)/toolchain/mule/vendor"           # 契约兼容头兜底（非正式产物时才命中）
+
+        # Rust 静态库：libecg_ffi.a（算法）+ libecg_ingest_ffi.a（入库链路）。
+        # 第一项 out/tech40/ioslibs 由 ios/toolchain/xcodebuild_ipa.sh 预置成「只有 .a 的目录」。
+        # 为什么需要它（坑，见 ios/app/build_local.sh 4b 的注释）：
+        #   rust 的 aarch64-apple-ios/release/ 里同时有 libecg_ingest_ffi.dylib，
+        #   ld64 在同一个 -L 目录里会优先挑 dylib，然后报 "mis-aligned LINKEDIT string pool"。
+        #   把两份 .a 拷进独立目录并排在最前，ld 才一定命中静态库。
+        LIBRARY_SEARCH_PATHS:
+          - "$(inherited)"
+          - "$(SRCROOT)/../out/tech40/ioslibs"
+          - "$(HOME)/lepu-work/rust/target/aarch64-apple-ios/release"   # libecg_ffi.a（lepu-work 里的产物）
+          - "$(SRCROOT)/../rust/target/aarch64-apple-ios/release"       # libecg_ingest_ffi.a
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "-lecg_ffi"
+          - "-lecg_ingest_ffi"
+
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/Frameworks"
+
+    # 系统框架：权威清单来自 ios/app/build_local.sh 的 -f 列表（Foundation/UIKit/CoreGraphics
+    # 原本由 build_ipa.sh 默认链接，这里显式列出，otool -L 里能逐个对上）。
+    dependencies:
+      - sdk: Foundation.framework
+      - sdk: UIKit.framework
+      - sdk: CoreGraphics.framework
+      - sdk: CoreBluetooth.framework
+      - sdk: QuartzCore.framework
+      - sdk: HealthKit.framework
+      - sdk: BackgroundTasks.framework   # TECH-66：睡眠同步的 BGAppRefreshTask 兜底调度
+      - sdk: Security.framework
+      - sdk: UserNotifications.framework
+      - sdk: Network.framework
+      - sdk: SwiftUI.framework
+
+    # 构建时间戳（ER1BuildTime，设置页「关于」显示）**不在这里做**：
+    # Xcode 的 ProcessInfoPlistFile 是目标的最后一个任务，任何 postBuildScript 都跑在它之前
+    # （实测 v35 第一轮：脚本跑完 plist 才被写出来，Set 白写）。旧链是 build_ipa.sh 在打包时
+    # 注入的，所以这里同样由 ios/toolchain/xcodebuild_ipa.sh / xcodebuild_sim.sh 在
+    # xcodebuild 之后、zip 之前用 PlistBuddy 写入。
+    # 代价：直接在 Xcode 里 Run 的产物 ER1BuildTime 仍是 Info.plist 里的 "dev"，
+    # 只影响「关于」页的一行文案，不影响功能。
+
+schemes:
+  # 共享 scheme（xcodebuild -scheme ER1RRBridge / Xcode 打开都靠它）
+  ER1RRBridge:
+    build:
+      targets:
+        ER1RRBridge: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release

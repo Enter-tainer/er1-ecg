@@ -1,0 +1,83 @@
+{
+ "generated_by": "bridge/rpeak.py\uff08Python \u53c2\u8003\u5b9e\u73b0\uff0c\u542b scipy \u6ee4\u6ce2\uff09",
+ "generator": "ios/core/tests/tools/gen_golden.py",
+ "fs": 125.0,
+ "note": "rr.txt \u6bcf\u884c '<rr_ms> <peak_index>'\uff1bsamples \u5355\u4f4d mV\uff0c%.9g \u53cc\u7cbe\u5ea6\u65e0\u635f",
+ "cases": [
+  {
+   "name": "real_ecgtext",
+   "fs": 125.0,
+   "chunk": 125,
+   "n_samples": 1875,
+   "n_rr": 43,
+   "samples_file": "real_ecgtext.samples.txt",
+   "mean_rr_ms": 332.01434,
+   "mean_hr_bpm": 180.715086,
+   "kind": "real_capture",
+   "source": "real_R20210930114104_t10s25s.txt"
+  },
+  {
+   "name": "real_ecgtext_chunk25",
+   "fs": 125.0,
+   "chunk": 25,
+   "n_samples": 1875,
+   "n_rr": 43,
+   "samples_file": "real_ecgtext.samples.txt",
+   "mean_rr_ms": 332.014608,
+   "mean_hr_bpm": 180.71494,
+   "kind": "real_capture",
+   "note": "\u540c real_ecgtext\uff0c\u4ec5\u5206\u5757 25"
+  },
+  {
+   "name": "real_ecgtext_chunk1",
+   "fs": 125.0,
+   "chunk": 1,
+   "n_samples": 1875,
+   "n_rr": 43,
+   "samples_file": "real_ecgtext.samples.txt",
+   "mean_rr_ms": 332.014284,
+   "mean_hr_bpm": 180.715117,
+   "kind": "real_capture",
+   "note": "\u540c real_ecgtext\uff0c\u9010\u6837\u672c\u5582"
+  },
+  {
+   "name": "synth_060",
+   "fs": 125.0,
+   "chunk": 125,
+   "n_samples": 2500,
+   "n_rr": 19,
+   "samples_file": "synth_060.samples.txt",
+   "mean_rr_ms": 1000.009589,
+   "mean_hr_bpm": 59.999425,
+   "kind": "synth",
+   "bpm": 60.0,
+   "noise_mv": 0.02
+  },
+  {
+   "name": "synth_075",
+   "fs": 125.0,
+   "chunk": 125,
+   "n_samples": 2500,
+   "n_rr": 24,
+   "samples_file": "synth_075.samples.txt",
+   "mean_rr_ms": 800.012156,
+   "mean_hr_bpm": 74.99886,
+   "kind": "synth",
+   "bpm": 75.0,
+   "noise_mv": 0.02
+  },
+  {
+   "name": "noise_pure",
+   "fs": 125.0,
+   "chunk": 125,
+   "n_samples": 2500,
+   "n_rr": 13,
+   "samples_file": "noise_pure.samples.txt",
+   "mean_rr_ms": 563.189663,
+   "mean_hr_bpm": 106.536046,
+   "kind": "noise",
+   "sigma_mv": 0.1,
+   "expect_usable": false
+  }
+ ]
+}

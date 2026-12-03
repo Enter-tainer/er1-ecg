@@ -1,0 +1,175 @@
+# CI：不依赖 Cloudflare 账号、不依赖本地数据湖（data/ 不入库）的那部分验证。
+#
+# 跑什么：
+#   1. Rust：117 个测试（解码 / adc 逐点 / 峰值 golden / RR / 指标 / parquet 契约 / 表级重放）
+#      —— golden fixture 与 events_head.tsv 都在仓库里，所以不需要 data/
+#   2. Rust → wasm32 编译（证明 zstd 的 C 后端仍能交叉编译，不会某天悄悄坏掉）
+#   3. CF Access JWT 鉴权 38 个用例（纯 Node，安全边界）
+#   4. 前端 typecheck + build（证明 wasm 产物被正确消费、且没有 >25 MiB 的静态资源）
+#
+# 不跑什么（需要真 Cloudflare 或本地数据湖，见 docs/cloud-native-plan.md §13/§14）：
+#   * publish_d1.py / scripts/dev/daily_oracle.py —— 依赖 data/ 与 Downloads/*.dat
+#   * wrangler deploy —— 需要 CF 账号
+# （一次性 Worker/浏览器 e2e、Rust↔Python 逐点对账探针已删除，见 chore/py-backfill-only）
+
+name: verify
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Rust（测试 + wasm32 编译）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: 缓存 cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      # zstd-sys 的 C 后端编到 wasm32 需要能产 wasm 的 clang
+      - name: 安装 clang
+        run: sudo apt-get update && sudo apt-get install -y clang llvm
+
+      - name: cargo test --release
+        working-directory: rust
+        run: cargo test --release
+
+      - name: cargo build --target wasm32-unknown-unknown
+        working-directory: rust
+        env:
+          CC: clang
+          AR: llvm-ar
+        run: cargo build --release -p ecg-core --target wasm32-unknown-unknown
+
+  auth:
+    name: CF Access 鉴权（安全边界）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: cf/worker/pnpm-lock.yaml
+
+      - name: pnpm install
+        working-directory: cf/worker
+        run: pnpm install --frozen-lockfile
+
+      # auth.mjs 用 node:crypto 现生成 RSA 密钥 + 打桩 fetch 喂 JWKS，不需要网络
+      - name: 鉴权与健康数据接口用例
+        working-directory: cf/worker
+        run: pnpm test
+
+      - name: typecheck
+        working-directory: cf/worker
+        run: pnpm typecheck
+
+  web:
+    name: 前端（typecheck + build）
+    runs-on: ubuntu-latest
+    needs: rust
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: 安装 clang
+        run: sudo apt-get update && sudo apt-get install -y clang llvm
+
+      - name: 安装 wasm-pack
+        run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+
+      # 前端 import 的是 cf/web/src/wasm/（gitignore 掉的构建产物），所以先现场构建
+      - name: 构建 wasm
+        env:
+          CC: clang
+          AR: llvm-ar
+        run: wasm-pack build rust/ecg-core --release --target web --out-dir "$PWD/cf/web/src/wasm" --out-name ecg_core
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: cf/web/pnpm-lock.yaml
+
+      - name: pnpm install
+        working-directory: cf/web
+        run: pnpm install --frozen-lockfile
+
+      - name: 锻炼标注与加载器用例
+        working-directory: cf/web
+        run: pnpm test:workout
+
+      - name: build
+        working-directory: cf/web
+        run: pnpm build
+
+      # UI 规范：选指标/选窗口一律用分段按钮（src/segmented.ts），禁止原生 <select>。
+      # 只查代码与 HTML，忽略注释行（注释里会提到这个规则本身）。
+      - name: 禁止下拉框选指标
+        run: |
+          set -e
+          bad=$(grep -RIn --include='*.html' --include='*.ts' -E '<select|HTMLSelectElement' \
+                  cf/web/src cf/web/*.html \
+                | grep -v -E ':[0-9]+:[[:space:]]*(//|\*|/\*)' || true)
+          if [ -n "$bad" ]; then
+            echo "$bad"
+            echo "::error::禁止使用 <select>/HTMLSelectElement；请用 src/segmented.ts 的分段按钮组"
+            exit 1
+          fi
+
+      # Cloudflare Workers 静态资源单文件上限 25 MiB。
+      # duckdb 的 32 MB wasm 必须留在 R2（/f/assets/wasm/），不能进 dist —— 这条防回归。
+      - name: 校验 dist 里没有超限文件
+        run: |
+          set -e
+          LIMIT=$((25 * 1024 * 1024))
+          bad=0
+          while IFS= read -r f; do
+            sz=$(stat -c%s "$f")
+            if [ "$sz" -gt "$LIMIT" ]; then
+              echo "::error file=$f::$(basename "$f") 有 $((sz / 1024 / 1024)) MiB，超过 Workers 25 MiB 单文件上限"
+              bad=1
+            fi
+          done < <(find cf/web/dist -type f)
+          exit $bad
+
+      - name: dist 大小一览
+        run: du -sh cf/web/dist && find cf/web/dist -type f -printf '%s\t%p\n' | sort -rn | head -8 | awk '{printf "%8.2f MiB  %s\n", $1/1048576, $2}'
+
+  ios_workout_state:
+    name: iOS 锻炼同步状态机
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 游标、回执和失败恢复
+        run: |
+          swiftc ios/app/WorkoutSyncState.swift ios/tests/workout-sync/main.swift -o "$RUNNER_TEMP/workout-state-test"
+          "$RUNNER_TEMP/workout-state-test"

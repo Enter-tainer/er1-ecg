@@ -1,0 +1,10 @@
+# 前端构建产物与本地开发数据（不进版本控制）
+node_modules/
+dist/
+
+# wasm-pack 的产物：由 rust/build-wasm.ps1 生成
+src/wasm/
+
+# 本地开发用的静态数据湖镜像：由 scripts/gen_devdata.py 从仓库根的 data/ 生成
+devdata/
+

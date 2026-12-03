@@ -1,0 +1,70 @@
+# ---- 数据：任何真实心电/健康数据都不入库 ----------------------------------
+# 设备原始记录（.dat）与本地数据湖都是不可撤销的敏感健康数据。
+data/
+inbox/
+out/
+extract/
+lab/
+*.dat
+*.ecgl0
+*.raw
+# 例外：测试用的互操作一致性样本（见 webble/samples/README.md）
+!webble/samples/*.dat
+
+# ---- Python --------------------------------------------------------------
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# ---- Rust ----------------------------------------------------------------
+# 用 **/target/ 而不是 rust/target/：从子 crate 目录跑 cargo 会生成
+# rust/ecg-core/target/ 这类嵌套 target，只写 rust/target/ 会漏掉。
+**/target/
+**/*.rs.bk
+
+# ---- Node / 前端 ---------------------------------------------------------
+node_modules/
+cf/web/dist/
+cf/web/src/wasm/
+.pnpm-store/
+
+# ---- Android -------------------------------------------------------------
+.gradle/
+local.properties
+bridge/android/build/
+bridge/android/app/build/
+captures/
+
+# ---- iOS / Xcode ---------------------------------------------------------
+ios/.build/
+ios/out/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.ipa
+*.xarchive
+*.xcresult
+# ios/project.yml 是唯一来源，`xcodegen generate` 重建工程文件。
+ios/ER1RRBridge.xcodeproj/
+
+# ---- Cloudflare 本地状态 -------------------------------------------------
+.wrangler/
+cf/worker/.wrangler/
+
+# ---- 大文件：不要混进基线提交 --------------------------------------------
+*.apk
+*.ipa
+*.pdf
+
+# ---- 编辑器 / 系统 -------------------------------------------------------
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
