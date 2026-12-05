@@ -134,6 +134,7 @@ pub fn build_beats(meta: &RecordMeta, peaks: &Peaks) -> Beats {
                 rr_local_median_ms: f32::NAN,
                 artifact_suspect: false,
                 missed_beat_suspect: false,
+                ..Default::default()
             });
             continue;
         }
@@ -155,6 +156,7 @@ pub fn build_beats(meta: &RecordMeta, peaks: &Peaks) -> Beats {
             // 波形侧 prominence_ratio 不在本模块输入里；不拿 RR 代理冒充（见模块文档）
             artifact_suspect: false,
             missed_beat_suspect: ratio > MISSED_BEAT_RATIO && !is_nn,
+            ..Default::default()
         });
     }
 

@@ -30,11 +30,13 @@ export interface WaveInput {
   valid?: ArrayLike<boolean> | null;
   /** R 峰时刻（epoch ms），画成橙色竖线 */
   peaks: number[];
+  /** 窗口内识别出的疑似早搏拍（PVC_like / PAC_like） */
+  ectopics?: { t: number; cls: 'PVC_like' | 'PAC_like' }[];
   height?: number;
 }
 
 export function chartWave(input: WaveInput): EcOption {
-  const { t, adc, valid, peaks } = input;
+  const { t, adc, valid, peaks, ectopics = [] } = input;
 
   // 无效点插 null（ECharts 会断开），不要把 32767 当真实电压画上去
   const data: [number, number | null][] = [];
@@ -47,7 +49,35 @@ export function chartWave(input: WaveInput): EcOption {
     data.push([x, adc[i]! * MV_PER_ADU]);
   }
 
-  const hasPeaks = peaks.length > 0;
+  const ectMap = new Map<number, 'PVC_like' | 'PAC_like'>();
+  for (const e of ectopics) {
+    ectMap.set(e.t, e.cls);
+  }
+  const markData: Record<string, unknown>[] = [];
+  for (const x of peaks) {
+    if (!ectMap.has(x)) {
+      markData.push({ xAxis: x });
+    }
+  }
+  for (const [x, cls] of ectMap.entries()) {
+    const isPvc = cls === 'PVC_like';
+    markData.push({
+      xAxis: x,
+      lineStyle: { color: isPvc ? '#B91C1C' : EC_COL.sdnn, width: 2, type: 'solid', opacity: 0.95 },
+      label: {
+        show: true,
+        position: 'insideEndTop',
+        formatter: isPvc ? 'PVC?' : 'PAC?',
+        color: '#fff',
+        backgroundColor: isPvc ? '#B91C1C' : EC_COL.sdnn,
+        padding: [2, 5],
+        borderRadius: 4,
+        fontSize: 10,
+        fontWeight: 600,
+      },
+    });
+  }
+  const hasMarks = markData.length > 0;
   return {
     animation: false,
     grid: { left: 58, right: 16, top: 20, bottom: 46 },
@@ -109,15 +139,15 @@ export function chartWave(input: WaveInput): EcOption {
         sampling: 'lttb',
         lineStyle: { width: 1, color: EC_COL.hr },
         animation: false,
-        ...(hasPeaks
+        ...(hasMarks
           ? {
               markLine: {
                 silent: true,
                 symbol: 'none',
-                lineStyle: { color: EC_COL.act, width: 1, opacity: 0.8 },
+                lineStyle: { color: EC_COL.act, width: 1, opacity: 0.75 },
                 label: { show: false },
-                // x 轴竖线：R 峰时刻
-                data: peaks.map((x) => ({ xAxis: x })),
+                // x 轴竖线：R 峰时刻 + PVC?/PAC? 高亮标注
+                data: markData,
               },
             }
           : {}),

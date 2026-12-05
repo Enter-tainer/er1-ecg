@@ -119,7 +119,16 @@ impl WasmRecord {
     /// 峰值 → parquet 六件套，返回 `Map<table, Uint8Array>`。
     #[wasm_bindgen(js_name = buildParquet)]
     pub fn build_parquet(&self, peaks: &WasmPeaks) -> Result<js_sys::Map, JsError> {
-        let beats = crate::rr::build_beats(&self.inner.meta, &peaks.inner);
+        let mut beats = crate::rr::build_beats(&self.inner.meta, &peaks.inner);
+        let owned_mv;
+        let mv = match &self.mv {
+            Some(v) => v.as_slice(),
+            None => {
+                owned_mv = self.inner.to_mv();
+                &owned_mv
+            }
+        };
+        crate::ectopy::annotate_ectopy(mv, self.inner.meta.fs, &mut beats);
         let bundle = crate::parquet_out::build_bundle(&self.inner, &beats);
         let map = js_sys::Map::new();
         for (name, bytes) in &bundle.tables {
@@ -137,7 +146,16 @@ impl WasmRecord {
     /// 这里只是句柄适配；**输出字节与抽取前完全一致**。
     #[wasm_bindgen(js_name = summaryJson)]
     pub fn summary_json(&self, peaks: &WasmPeaks) -> String {
-        let beats = crate::rr::build_beats(&self.inner.meta, &peaks.inner);
+        let mut beats = crate::rr::build_beats(&self.inner.meta, &peaks.inner);
+        let owned_mv;
+        let mv = match &self.mv {
+            Some(v) => v.as_slice(),
+            None => {
+                owned_mv = self.inner.to_mv();
+                &owned_mv
+            }
+        };
+        crate::ectopy::annotate_ectopy(mv, self.inner.meta.fs, &mut beats);
         crate::ingest::summary_json(&self.inner, &beats)
     }
 }

@@ -37,6 +37,7 @@ import {
   resizeAllCharts,
   chartDailyTrend,
   chartDayPanels,
+  chartEctopyHourly,
   chartHrvTimeline,
   chartRsp,
   chartSleepHypnogram,
@@ -65,7 +66,7 @@ import {
   MIN_NN,
 } from './charts';
 import './timeline.css';
-import type { BeatRow, DailyMetric, DailyRow, DayPanelInput, HourlyRow, HrMode, HrRow, HrvRow } from './charts';
+import type { BeatRow, DailyMetric, DailyRow, DayPanelInput, EctopicEventRow, EctopyHourlyBucket, HourlyRow, HrMode, HrRow, HrvRow } from './charts';
 import { DAY_MS } from './charts/theme';
 import { axisWindow, boundedCache, clampWindow, containsWindow } from './day/timeline';
 import type { TimeWindow } from './day/timeline';
@@ -831,7 +832,14 @@ async function queryHourly(rid: string): Promise<HourlyRow[]> {
             CAST(mean_hr AS DOUBLE) AS mean_hr,
             CAST(min_hr AS DOUBLE) AS min_hr,
             CAST(max_hr AS DOUBLE) AS max_hr,
-            CAST(rsp_bpm AS DOUBLE) AS rsp_bpm
+            CAST(rsp_bpm AS DOUBLE) AS rsp_bpm,
+            CAST(n_beats AS DOUBLE) AS n_beats,
+            CAST(pvc_like_count AS DOUBLE) AS pvc_like_count,
+            CAST(pac_like_count AS DOUBLE) AS pac_like_count,
+            CAST(couplets AS DOUBLE) AS couplets,
+            CAST(triplets AS DOUBLE) AS triplets,
+            CAST(bigeminy_runs AS DOUBLE) AS bigeminy_runs,
+            CAST(nsvt AS DOUBLE) AS nsvt
      FROM ${scan} ORDER BY hour_ts`,
   );
   const out = rows.map((r) => ({
@@ -840,6 +848,13 @@ async function queryHourly(rid: string): Promise<HourlyRow[]> {
     min_hr: num(r['min_hr']),
     max_hr: num(r['max_hr']),
     rsp_bpm: num(r['rsp_bpm']),
+    n_beats: num(r['n_beats']),
+    pvc_like_count: num(r['pvc_like_count']),
+    pac_like_count: num(r['pac_like_count']),
+    couplets: num(r['couplets']),
+    triplets: num(r['triplets']),
+    bigeminy_runs: num(r['bigeminy_runs']),
+    nsvt: num(r['nsvt']),
     record_id: rid,
   }));
   return out;
@@ -1108,6 +1123,7 @@ function finishDayWindow(): void {
     setDayStats('night', []);
     flushDayStats();
     void renderNight().then(flushDayStats);
+    void renderEctopy(day);
     void renderTrend();
   }
   void renderDay();
@@ -1519,6 +1535,240 @@ function wireSegmentedControls(): void {
       void loadWave();
     },
   });
+  mountSegmented<EctopyFilter>($('#ectopy-filter'), {
+    ariaLabel: '早搏筛选',
+    value: ectopyFilter,
+    options: [
+      { value: 'all', label: '全部' },
+      { value: 'PVC_like', label: 'PVC 样' },
+      { value: 'PAC_like', label: 'PAC 样' },
+    ],
+    onChange: (v) => {
+      ectopyFilter = v;
+      renderEctopyList();
+    },
+  });
+}
+
+type EctopyFilter = 'all' | 'PVC_like' | 'PAC_like';
+let ectopyFilter: EctopyFilter = 'all';
+let ectopyRequest = 0;
+let ectopyEventsCache: EctopicEventRow[] = [];
+
+function renderEctopyList(): void {
+  const wrap = document.getElementById('ectopy-list-wrap');
+  const listEl = document.getElementById('ectopy-list');
+  if (!wrap || !listEl) return;
+
+  const filtered = ectopyFilter === 'all'
+    ? ectopyEventsCache
+    : ectopyEventsCache.filter((e) => e.cls === ectopyFilter);
+
+  if (!filtered.length) {
+    wrap.hidden = true;
+    listEl.innerHTML = '';
+    return;
+  }
+
+  wrap.hidden = false;
+  const shown = filtered.slice(0, 200);
+  listEl.innerHTML = shown
+    .map((ev, idx) => {
+      const isPvc = ev.cls === 'PVC_like';
+      const timeStr = new Date(ev.t + 8 * 3600_000).toISOString().slice(11, 19);
+      const rrStr = ev.rr_ms != null ? `RR ${Math.round(ev.rr_ms)} ms` : 'RR —';
+      const ratioStr = ev.rr_ratio_local != null ? `(${ev.rr_ratio_local.toFixed(2)}×)` : '';
+      const corrStr = ev.morph_corr != null ? `corr ${ev.morph_corr.toFixed(2)}` : '';
+      const qrsStr = ev.qrs_width_ms != null ? `QRS ${Math.round(ev.qrs_width_ms)} ms` : '';
+      const meta = [rrStr, ratioStr, corrStr, qrsStr].filter(Boolean).join(' · ');
+      return `<button type="button" class="ectopy-row" data-ect-idx="${idx}">` +
+        `<span class="mono">${timeStr}</span>` +
+        `<span class="ectopy-tag ${isPvc ? 'pvc' : 'pac'}">${isPvc ? 'PVC 样' : 'PAC 样'}</span>` +
+        `<span class="ectopy-meta">${escapeHtml(meta)}</span>` +
+        `</button>`;
+    })
+    .join('') + (filtered.length > shown.length
+    ? `<div class="hint" style="padding:6px 10px">共 ${filtered.length} 条，当前展示前 ${shown.length} 条；可用上方筛选切换</div>`
+    : '');
+
+  for (const btn of listEl.querySelectorAll<HTMLButtonElement>('[data-ect-idx]')) {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset['ectIdx']);
+      const ev = shown[idx];
+      if (!ev) return;
+      setWaveCenter(ev.t);
+      void loadWave(ev.t);
+      document.getElementById('wave-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+}
+
+async function renderEctopy(day: string): Promise<void> {
+  const seq = ++ectopyRequest;
+  const kpisEl = document.getElementById('ectopy-kpis');
+  const chartEl = document.getElementById('chart-ectopy');
+  const hintEl = document.getElementById('ectopy-hint');
+  if (!kpisEl || !chartEl || !hintEl) return;
+
+  if (!day) {
+    ectopyEventsCache = [];
+    kpisEl.innerHTML = '';
+    hintEl.textContent = '';
+    renderEctopyList();
+    mountChart(chartEl, emptyOption('先选一个日期'));
+    return;
+  }
+
+  const dayA = shDayStartOf(day);
+  const dayB = dayA + DAY_MS;
+  const aIso = new Date(dayA).toISOString();
+  const bIso = new Date(dayB).toISOString();
+
+  try {
+    const recs = recordsCoveringWindow({ startValue: dayA, endValue: dayB });
+    const [hourlyRows, eventLists] = await Promise.all([
+      loadMetricWindow({ startValue: dayA, endValue: dayB }, loadHourly, 'hourly', true),
+      Promise.all(recs.map(async (rec) => {
+        const files = filesOf(rec, 'events');
+        if (!files.length) return [] as EctopicEventRow[];
+        const scan = await parquetScan(refsOf(files), { hive: false });
+        const rows = await query(
+          `SELECT CAST(epoch_ms(r_peak_ts) AS DOUBLE) AS t,
+                  ectopic_class,
+                  ectopic_rule,
+                  CAST(rr_ms AS DOUBLE) AS rr_ms,
+                  CAST(rr_ratio_local AS DOUBLE) AS rr_ratio_local,
+                  CAST(morph_corr AS DOUBLE) AS morph_corr,
+                  CAST(qrs_width_ms AS DOUBLE) AS qrs_width_ms,
+                  CAST(prominence_ratio AS DOUBLE) AS prominence_ratio
+           FROM ${scan}
+           WHERE r_peak_ts >= TIMESTAMPTZ '${aIso}' AND r_peak_ts < TIMESTAMPTZ '${bIso}'
+             AND ectopic_class IN ('PVC_like', 'PAC_like')
+           ORDER BY r_peak_ts`,
+        );
+        return rows.flatMap((r) => {
+          const t = num(r['t']);
+          const rawCls = r['ectopic_class'];
+          const cls: 'PVC_like' | 'PAC_like' | null =
+            rawCls === 'PVC_like' || rawCls === 'PAC_like' ? rawCls : null;
+          if (t == null || cls == null) return [];
+          return [{
+            t,
+            cls,
+            rule: typeof r['ectopic_rule'] === 'string' ? r['ectopic_rule'] : null,
+            rr_ms: num(r['rr_ms']),
+            rr_ratio_local: num(r['rr_ratio_local']),
+            morph_corr: num(r['morph_corr']),
+            qrs_width_ms: num(r['qrs_width_ms']),
+            prominence_ratio: num(r['prominence_ratio']),
+          }];
+        });
+      })),
+    ]);
+    if (seq !== ectopyRequest || day !== state.day) return;
+
+    const merged = eventLists.flat().sort((x, y) => x.t - y.t);
+    const deduped: EctopicEventRow[] = [];
+    for (const ev of merged) {
+      const prev = deduped.at(-1);
+      if (prev && Math.abs(prev.t - ev.t) < 1 && prev.cls === ev.cls) continue;
+      deduped.push(ev);
+    }
+    ectopyEventsCache = deduped;
+
+    const hasHourlyEct = hourlyRows.some((r) => r.pvc_like_count != null || r.pac_like_count != null);
+    let pvcTotal = 0;
+    let pacTotal = 0;
+    let nBeats = 0;
+    let couplets = 0;
+    let triplets = 0;
+    let bigeminy = 0;
+    let nsvt = 0;
+
+    const bucketMap = new Map<number, EctopyHourlyBucket>();
+    for (let h = 0; h < 24; h++) bucketMap.set(h, { hour: h, pvc: 0, pac: 0 });
+
+    for (const r of hourlyRows) {
+      nBeats += r.n_beats ?? 0;
+      if (hasHourlyEct) {
+        const p = r.pvc_like_count ?? 0;
+        const a = r.pac_like_count ?? 0;
+        pvcTotal += p;
+        pacTotal += a;
+        couplets += r.couplets ?? 0;
+        triplets += r.triplets ?? 0;
+        bigeminy += r.bigeminy_runs ?? 0;
+        nsvt += r.nsvt ?? 0;
+        const h = Number(new Date(r.t + 8 * 3600_000).toISOString().slice(11, 13));
+        const bk = bucketMap.get(h);
+        if (bk) {
+          bk.pvc += p;
+          bk.pac += a;
+        }
+      }
+    }
+
+    if (!hasHourlyEct) {
+      for (const ev of deduped) {
+        if (ev.cls === 'PVC_like') pvcTotal += 1;
+        else pacTotal += 1;
+        const h = Number(new Date(ev.t + 8 * 3600_000).toISOString().slice(11, 13));
+        const bk = bucketMap.get(h);
+        if (bk) {
+          if (ev.cls === 'PVC_like') bk.pvc += 1;
+          else bk.pac += 1;
+        }
+      }
+    }
+
+    const totalEct = pvcTotal + pacTotal;
+    const burdenStr = nBeats > 0 && (hasHourlyEct || deduped.length > 0)
+      ? `${((totalEct / nBeats) * 100).toFixed(2)}%`
+      : '—';
+    const hasEctData = hasHourlyEct || deduped.length > 0;
+
+    kpisEl.innerHTML = [
+      {
+        label: 'PVC 样（室性早搏样）',
+        val: hasEctData ? String(pvcTotal) : '—',
+        sub: hasEctData ? `${((pvcTotal / Math.max(nBeats, 1)) * 100).toFixed(2)}% 负荷` : '待 rus2.1 回算',
+      },
+      {
+        label: 'PAC 样（房性早搏样）',
+        val: hasEctData ? String(pacTotal) : '—',
+        sub: hasEctData ? `${((pacTotal / Math.max(nBeats, 1)) * 100).toFixed(2)}% 负荷` : '待 rus2.1 回算',
+      },
+      {
+        label: '总早搏负荷',
+        val: burdenStr,
+        sub: nBeats > 0 ? `总心搏 ${nBeats.toLocaleString()}` : '暂无小时统计',
+      },
+      {
+        label: '连发 / 二联律',
+        val: hasHourlyEct ? `${couplets} / ${triplets}` : '—',
+        sub: hasHourlyEct ? `二联律 ${bigeminy} · NSVT ${nsvt}` : '成对 / 三联',
+      },
+    ]
+      .map(
+        (k) =>
+          `<div class="ectopy-kpi"><div class="ek-label">${k.label}</div><div class="ek-val">${k.val}</div><div class="ek-sub">${k.sub}</div></div>`,
+      )
+      .join('');
+
+    mountChart(chartEl, chartEctopyHourly([...bucketMap.values()])).resize();
+    hintEl.textContent = !hasEctData
+      ? '当日记录为早期版本（未含 rus2.1 早搏标注）'
+      : deduped.length === 0
+        ? '当日未检出明显 PVC_like / PAC_like 早搏事件'
+        : `当日共定位 ${deduped.length} 次疑似早搏事件，点击下方行可跳转波形`;
+    renderEctopyList();
+  } catch (e) {
+    if (seq !== ectopyRequest || day !== state.day) return;
+    console.warn('[ectopy]', e);
+    ectopyEventsCache = [];
+    renderEctopyList();
+    hintEl.textContent = `早搏数据读取失败：${String((e as Error).message)}`;
+  }
 }
 
 async function renderTrend(): Promise<void> {
@@ -1615,23 +1865,32 @@ async function loadWave(at?: number): Promise<void> {
     const { t, adc, valid, start } = l0Window(mod, l0, centerMs, sec);
     status.textContent = `解码窗口 #${start.toLocaleString()} · ${adc.length} 点…`;
 
-    // R 峰（events 层仍是 parquet，QueryDuckDB）
+    // R 峰与疑似早搏标记（events 层仍是 parquet，QueryDuckDB）
     let peaks: number[] = [];
+    let ectopics: { t: number; cls: 'PVC_like' | 'PAC_like' }[] = [];
     const evFiles = filesOf(rec, 'events');
     if (evFiles.length) {
       const a = new Date(t[0] ?? t0).toISOString();
       const b = new Date((t[t.length - 1] ?? t1) + 1000 / l0.hdr.fsHz).toISOString();
       const escan = await parquetScan(refsOf(evFiles), { hive: false });
       const ev = await query(
-        `SELECT CAST(epoch_ms(r_peak_ts) AS DOUBLE) AS t FROM ${escan}
+        `SELECT CAST(epoch_ms(r_peak_ts) AS DOUBLE) AS t, ectopic_class FROM ${escan}
          WHERE r_peak_ts >= TIMESTAMPTZ '${a}' AND r_peak_ts < TIMESTAMPTZ '${b}' ORDER BY r_peak_ts`,
       );
-      peaks = ev.map((r) => num(r['t']) ?? 0).filter((v) => v > 0);
+      for (const r of ev) {
+        const pt = num(r['t']) ?? 0;
+        if (pt <= 0) continue;
+        peaks.push(pt);
+        const cls = r['ectopic_class'];
+        if (cls === 'PVC_like' || cls === 'PAC_like') {
+          ectopics.push({ t: pt, cls });
+        }
+      }
     }
     if (seq !== waveRequest) return;
     // 波形交给 ECharts（charts/wave.ts）：缩放/平移用它的 dataZoom，
     // 不再维护自研 Canvas 包络（那套在亚样本级缩放时会碎成一排孤立竖杠）。
-    const waveChart = mountChart($('#chart-wave'), chartWave({ t, adc, valid, peaks }));
+    const waveChart = mountChart($('#chart-wave'), chartWave({ t, adc, valid, peaks, ectopics }));
     // 验证/调试用：能直接读 dataZoom 状态
     (window as unknown as Record<string, unknown>)['__waveChart'] = waveChart;
     const nInvalid = valid.filter((v) => !v).length;
@@ -2023,7 +2282,7 @@ async function applyDay(day: string): Promise<void> {
     }
   }
   resetDayWindow(day);
-  await Promise.all([renderDay(), renderNight(), renderTrend()]);
+  await Promise.all([renderDay(), renderNight(), renderTrend(), renderEctopy(day)]);
   if (seq === dayApplySeq) flushDayStats();
 }
 

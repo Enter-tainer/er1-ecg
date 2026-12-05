@@ -582,6 +582,7 @@ pub fn compute(input: &DailyInput) -> DailyRow {
                 rr_local_median_ms: 0.0,
                 artifact_suspect: false,
                 missed_beat_suspect: miss[i],
+                ..Default::default()
             });
         }
         let m = metrics::compute(&bs);

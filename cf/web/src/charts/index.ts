@@ -184,5 +184,7 @@ export {
 export type { SleepK, SleepSpan, SleepStagesInput } from './sleep';
 export { chartWave, MV_PER_ADU } from './wave';
 export type { WaveInput } from './wave';
+export { chartEctopyHourly } from './ectopy';
+export type { EctopicEventRow, EctopyHourlyBucket } from './ectopy';
 export type { Bout, DailyRow, EventRow, Gap, HourlyRow, HrRow, HrvRow, SignalRow, Span } from './types';
 
