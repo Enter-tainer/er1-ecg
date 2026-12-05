@@ -8,8 +8,12 @@ lab/
 *.dat
 *.ecgl0
 *.raw
-# 例外：测试用的互操作一致性样本（见 webble/samples/README.md）
+# 例外：测试用样本，都是合成数据或厂商公开 SDK 的 demo
 !webble/samples/*.dat
+!er1lib/samples/demo_*.dat
+# 例外：Rust 的 golden 向量是 .ecgl0，被 include_bytes! 在**编译期**读取，
+# 少了它测试根本编不过（不是"跳过"，是编译错误）。
+!rust/ecg-core/tests/fixtures/**/*.ecgl0
 
 # ---- Python --------------------------------------------------------------
 __pycache__/
