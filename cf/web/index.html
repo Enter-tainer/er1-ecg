@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ECG 数据湖 · 看板</title>
+    <!-- duckdb 的 wasm 从 jsDelivr 取（34 MB 原始 / ~5 MB br），是冷启动最贵的一跳：
+         提前建连能省掉 DNS+TLS（实测 TTFB ~1.4 s，其中握手占大头）。
+         本地 dev 走 /dev-wasm/ 时这两行只是空转，不影响。 -->
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+    <link rel="dns-prefetch" href="https://cdn.jsdelivr.net" />
+    <link rel="stylesheet" href="./src/style.css" />
+    <script>
+      // ---- 旧入口 HTML 的自愈 ----
+      // Workers 静态资源是整批替换的，而 JS 文件名带内容 hash。如果浏览器缓存了
+      // **旧 index.html**，它引用的 dashboard-<旧hash>.js 在新部署里已经不存在
+      // → JS 404 → 页面一个脚本都没跑 → 纯白（连错误框都渲染不出来，因为它也要 JS）。
+      // 这里监听资源加载失败，带时间戳参数强制重新取一次 HTML（缓存键变了）。
+      window.addEventListener(
+        'error',
+        function (e) {
+          var t = e.target;
+          if (!t || (t.tagName !== 'SCRIPT' && t.tagName !== 'LINK')) return;
+          try {
+            if (sessionStorage.getItem('__reloaded_for_stale__')) return; // 只自愈一次，避免循环
+            sessionStorage.setItem('__reloaded_for_stale__', '1');
+          } catch (_) {}
+          var u = new URL(location.href);
+          u.searchParams.set('_r', String(Date.now()));
+          location.replace(u.toString());
+        },
+        true,
+      );
+    </script>
+  </head>
+  <body class="ecg-dashboard">
+    <!-- 加载占位：JS 起不来时用户看到这句话，而不是一片白（便于区分"没跑"和"渲染失败"） -->
+    <div id="boot-hint" class="boot-hint">
+      正在加载看板…（首次需载入 DuckDB 与波形引擎，随后走本地缓存）
+    </div>
+    <script>
+      // 脚本能跑通就说明入口 JS 起来了，占位就没意义了（图表区自己会显示内容）
+      setTimeout(function () {
+        var h = document.getElementById('boot-hint');
+        if (h && document.querySelector('#day-card canvas')) h.remove();
+      }, 1200);
+    </script>
+    <header class="topbar">
+      <div class="brand">
+        <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2.5-7 4 14 2.5-7H21"/></svg>
+        <h1>心电看板 <small>ECG</small></h1>
+      </div>
+      <nav class="tabs">
+        <a class="tab active" href="./index.html">看板</a>
+        <a class="tab" href="./upload.html">入库</a>
+      </nav>
+      <div class="badge" id="mode-badge">初始化…</div>
+    </header>
+
+    <!-- 时间轴条（P1）：日/周/月/趋势是同一根时间轴的四档缩放；切档保持锚点日期 -->
+    <section class="timeline-bar" id="timeline-bar" aria-label="时间尺度">
+      <div class="tl-inner">
+        <div class="tl-period">
+          <span class="tl-eyebrow" id="tl-context">心电记录</span>
+          <div class="tl-range" id="tl-range">载入记录中…</div>
+        </div>
+        <div class="tl-actions">
+          <div class="tl-step" id="tl-step" aria-label="日期导航" role="group">
+            <button class="tl-arrow" id="tl-prev" type="button" aria-label="上一段">‹</button>
+            <button class="tl-arrow" id="tl-next" type="button" aria-label="下一段">›</button>
+          </div>
+          <button class="tl-latest" id="tl-latest" type="button">回到最近</button>
+          <div class="tl-scales" role="tablist" aria-label="时间尺度">
+            <button class="tl-scale active" data-scale="day" role="tab" aria-selected="true">日</button>
+            <button class="tl-scale" data-scale="week" role="tab" aria-selected="false">周</button>
+            <button class="tl-scale" data-scale="month" role="tab" aria-selected="false">月</button>
+            <button class="tl-scale" data-scale="trend" role="tab" aria-selected="false">长期</button>
+          </div>
+          <details class="tl-info">
+            <summary aria-label="数据状态" title="数据状态">ⓘ</summary>
+            <div class="tl-status" id="tl-status">数据加载中…</div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <div id="scale-day">
+    <details class="card day-index" id="controls-card">
+      <summary><strong>日历与记录概览</strong><span>跳转到其他日期 · 查看覆盖和指标</span></summary>
+      <div class="day-picker">
+        <div class="cal-widget">
+          <div class="cal-nav">
+            <button class="btn ghost" id="cal-prev" title="上个月" aria-label="上个月">‹</button>
+            <span id="cal-label"></span>
+            <button class="btn ghost" id="cal-next" title="下个月" aria-label="下个月">›</button>
+          </div>
+          <div id="cal" class="cal"></div>
+        </div>
+        <div class="day-summary">
+          <div class="ds-title" id="day-title">—</div>
+          <div class="ds-meta" id="day-meta"></div>
+        </div>
+        <!-- 当天关键指标（由 renderDay / renderNight 填充），把卡片右侧空白用起来 -->
+        <div class="day-stats" id="day-stats"></div>
+      </div>
+    </details>
+
+    <section class="day-hero" id="day-hero" aria-label="当日健康快照"></section>
+
+    <section class="card" id="day-card">
+      <div class="card-head">
+        <h2>心电指标</h2>
+        <span id="day-visible-range" class="day-visible-range"></span>
+        <span class="day-gesture">左右拖动图表或用触控板横滑；滚轮或滑块缩放。点图看波形。</span>
+      </div>
+      <div class="chart tall" id="chart-day"></div>
+      <div class="hint"></div>
+    </section>
+
+    <section class="grid2" id="night-card">
+      <div class="card">
+        <div class="card-head">
+          <h2>夜间 HRV 时间线</h2>
+          <span class="hint">23:00–07:00 固定窗 · 过静息门实线 / 未过门空心圈</span>
+        </div>
+        <!-- 睡眠分期阶梯图（HealthKit 旁路，苹果健康那种四层台阶）。**默认 hidden**：
+             没有睡眠数据时这块不占位置，夜间卡片与旧版逐像素一致；有数据才显示
+             （main.ts renderSleepStrip 负责开合）。 -->
+        <div class="sleep-strip" id="sleep-strip" hidden>
+          <div class="chart sleep" id="chart-sleep"></div>
+        </div>
+        <div class="chart" id="chart-hrv"></div>
+        <div class="chart short" id="chart-rsp"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>夜间卡片</h2></div>
+        <div id="night-cards" class="cards"></div>
+      </div>
+    </section>
+
+    <section class="card" id="trend-card">
+      <div class="trend-head">
+        <div class="trend-heading">
+          <h2>长期趋势</h2>
+          <div class="trend-reading" id="trend-reading" hidden>
+            <strong id="trend-reading-value"></strong>
+            <span id="trend-reading-label"></span>
+          </div>
+          <div class="trend-coverage" id="trend-coverage" hidden></div>
+        </div>
+        <div class="trend-controls">
+          <div class="trend-control-row">
+            <span class="ctl-label">时间范围</span>
+            <div class="seg" id="trend-win" role="radiogroup" aria-label="趋势窗口"></div>
+          </div>
+          <div class="trend-control-row">
+            <span class="ctl-label">指标</span>
+            <div class="seg" id="trend-metric" role="radiogroup" aria-label="趋势指标"></div>
+          </div>
+        </div>
+      </div>
+      <div class="chart" id="chart-trend"></div>
+      <div class="hint" id="trend-note"></div>
+    </section>
+
+    <section class="card" id="wave-card">
+      <div class="card-head">
+        <h2>原始波形（L0）</h2>
+        <div class="controls">
+          <span class="mono" id="wave-center-label">还没选时刻</span>
+          <span class="ctl-label">窗长</span>
+          <div class="seg" id="wave-sec" role="radiogroup" aria-label="波形窗长"></div>
+        </div>
+      </div>
+      <div class="hint">
+        在「单日五联图」上点任意位置，这里就显示那一刻的波形（橙色竖线 = 检出到的 R 峰）。
+        ECharts 折线 + lttb 抽稀：滚轮/拖滑块缩放，抽稀只作用于可见区间，放大后是真样本。
+        <b>按需加载</b>：一条 24 h 记录 5–14 MB，所以不会跟着首屏一起拉。
+      </div>
+      <div class="chart wave" id="chart-wave"></div>
+      <div class="hint" id="wave-status"></div>
+    </section>
+    </div><!-- /#scale-day -->
+
+    <!-- 周 / 月视图（P1 嵌入式；首次打开时由 src/multiday/main.ts 注入骨架） -->
+    <div id="scale-multiday" hidden></div>
+
+    <footer class="statusbar"><span id="status"></span></footer>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

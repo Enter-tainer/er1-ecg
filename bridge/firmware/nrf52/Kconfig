@@ -1,0 +1,23 @@
+# ER1 心率桥 · nRF52 应用级 Kconfig
+#
+# Zephyr 会自动 source $APPLICATION_SOURCE_DIR/Kconfig，
+# prj.conf 里的 CONFIG_ER1_* 必须有这里定义，否则 Kconfig 直接报错。
+
+mainmenu "ER1 HR bridge"
+
+source "Kconfig.zephyr"
+
+config ER1_SAMPLE_RATE
+	int "ER1 心电采样率 (Hz)"
+	default 125
+	range 100 200
+	help
+	  ER1 的 RT_DATA 每块 128 点/秒。125 与 128 两套滤波器系数都已内置，
+	  若实测确认是 128 Hz 就改成 128（否则 RR 会有约 2.4% 的系统性偏差）。
+
+config ER1_REAL_MODE
+	bool "真实模式：用 BLE 中央连 ER1 拉波形"
+	default n
+	help
+	  关闭（默认）= 演示模式，用合成心电驱动，可在 nrf52_bsim 上空跑。
+	  打开 = 编译 src/er1_central.c，需要真实 ER1 设备。

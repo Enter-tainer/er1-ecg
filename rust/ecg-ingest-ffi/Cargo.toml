@@ -1,0 +1,17 @@
+[package]
+name = "ecg-ingest-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "C ABI：端上 ingest（.dat → 与网页入库页逐字节相同的 6 个产物 + manifest JSON），staticlib + cdylib"
+
+[lib]
+name = "ecg_ingest_ffi"
+# staticlib 给 iOS/Xcode 链接；cdylib 给 Windows/Linux 上的 C 冒烟测试动态加载；
+# rlib 给本 crate 自己的 Rust 集成测试（不额外增加对外 ABI）。
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+# 关键：**必须**用默认 features（含 parquet），否则产不出 6 个对象；
+# 与 `ecg-ffi`（实时流，default-features=false）是两条独立的链接面。
+ecg-core = { path = "../ecg-core" }

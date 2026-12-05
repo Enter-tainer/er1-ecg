@@ -1,0 +1,447 @@
+{
+ "source": "data/metrics/daily/part-00000.parquet",
+ "generated_by": "scripts/catalog/gen_daily_d1.py",
+ "note": "D1 单表最多 100 列；daily 109 列拆成 daily + daily_extra，前端只读 daily。",
+ "tables": {
+  "daily": [
+   {
+    "name": "day_ts",
+    "sql_type": "TEXT"
+   },
+   {
+    "name": "n_records",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "primary_record_id",
+    "sql_type": "TEXT"
+   },
+   {
+    "name": "records",
+    "sql_type": "TEXT"
+   },
+   {
+    "name": "t0_local",
+    "sql_type": "TEXT"
+   },
+   {
+    "name": "t_end_local",
+    "sql_type": "TEXT"
+   },
+   {
+    "name": "span_h",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "coverage_min",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "coverage_pct",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "n_beats",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "n_nn",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "nn_pct",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "mean_sqi",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "artifact_frac",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "mean_hr",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "min_hr",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "max_hr",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "p05_hr",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "p95_hr",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "gap_max_s",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "n_gap_gt60s",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "n_gap_gt5min",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "sdnn",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "rmssd",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "pnn50",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "mean_nn",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "hti",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "tinn",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "sd1",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "sd2",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "sd1_sd2",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "poincare_ellipse_area",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "dfa_a1",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "dfa_a2",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "dc_ms",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "ac_ms",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "prsa_n_anchor",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "night_hr_clock",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "day_hr_clock",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "hr_dip_pct",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "hr_dip_normal",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "night_beats",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "day_beats",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "day_hr_gt100_pct",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "hr_dip_reliable",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "cos_mesor_bpm",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "cos_amp_bpm",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "cos_peak_hour",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "cos_r2",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "cos_n_hours",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "circadian_ok",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "n_hrv_windows",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "usable_frac",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "rsp_bpm_median",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "rsp_hours",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "pause_gt2s",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "pause_gt3s",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "ectopic_count",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "tachy_hours",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "rest_win_n",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "rest_frac",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "rest_hr_gate",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "rest_hr_ref",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "rest_hr",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "rest_rmssd",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "rest_sdnn",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "rest_dfa_a1",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "rest_dc_ms",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "rest_ac_ms",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "resting_hr",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "active_min",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "n_vpcs",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "to_pct",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "ts_ms_per_beat",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "tt",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "hrt_class",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "hrt_usable",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "couplets",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "triplets",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "nsvt",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "bigeminy_runs",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "pvc_burden_pct",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "pac_burden_pct",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "rr_gt2s_count",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "rr_gt3s_count",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "missed_beat_suspect_count",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "pause_candidate_gt2s",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "sdann_n_segments",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "sdann",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "sdnn_index",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "formula_version",
+    "sql_type": "TEXT"
+   },
+   {
+    "name": "computed_at",
+    "sql_type": "TEXT"
+   }
+  ],
+  "daily_extra": [
+   {
+    "name": "tp_ms2",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "ulf_ms2",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "vlf_ms2",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "lf_ms2",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "hf_ms2",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "lf_nu",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "hf_nu",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "lf_hf",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "f_slope",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "sampen",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "pip",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "ials",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "pss",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "pas",
+    "sql_type": "REAL"
+   },
+   {
+    "name": "dr2",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "dr4",
+    "sql_type": "INTEGER"
+   },
+   {
+    "name": "dr8",
+    "sql_type": "INTEGER"
+   }
+  ]
+ }
+}

@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ER1 WebBLE 控制台 · 乐普心安宝</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">ER1</div>
+    <div>
+      <h1>WebBLE 控制台</h1>
+      <p class="sub">乐普心安宝 ER1 心电贴 · 浏览器直连（不经过手机 App）</p>
+    </div>
+  </div>
+
+  <div class="conn">
+    <label class="chk" id="filter-wrap" title="只把名字以这些前缀开头的设备列进选择框：ER1 / ER1S / ER1-S / ER1-H / ER1-W / ER1-L / ER1-SP / VBeat / HHM1 / CB1L-1 / LEPU ER1（来源：官方 Android / HarmonyOS SDK README 的 ER1 家族蓝牙名清单）">
+      <input type="checkbox" id="chk-filter-er1" checked> 只看 ER1 系列
+    </label>
+    <button id="btn-connect" class="primary">连接</button>
+    <button id="btn-disconnect" disabled>断开</button>
+    <div class="status">
+      <span id="conn-dot" class="dot idle"></span>
+      <span id="conn-status">未连接</span>
+    </div>
+    <span id="dev-name" class="devname"></span>
+  </div>
+</header>
+
+<div id="alert-area" class="alert hidden"></div>
+
+<section class="cards" id="cards"></section>
+
+<nav class="tabbar" id="tabbar">
+  <button class="tab active" data-tab="live">实时心电</button>
+  <button class="tab" data-tab="files">设备文件</button>
+  <button class="tab" data-tab="records">记录回放 / 离线解析</button>
+  <button class="tab" data-tab="log">通信日志</button>
+</nav>
+
+<main>
+  <!-- ============================ 实时 ============================ -->
+  <section id="panel-live" class="panel active">
+    <div class="toolbar">
+      <button id="btn-rt-start" class="primary" disabled>开始实时</button>
+      <button id="btn-rt-stop" disabled>停止</button>
+      <span class="sep"></span>
+      <label>时间窗
+        <select id="sel-window">
+          <option value="3">3 s</option>
+          <option value="6" selected>6 s</option>
+          <option value="10">10 s</option>
+          <option value="20">20 s</option>
+        </select>
+      </label>
+      <label>增益
+        <select id="sel-gain">
+          <option value="1">1×</option>
+          <option value="2" selected>2×</option>
+          <option value="4">4×</option>
+          <option value="8">8×</option>
+          <option value="0">自动</option>
+        </select>
+      </label>
+      <label>滤波
+        <select id="sel-filter">
+          <option value="none">无</option>
+          <option value="smooth" selected>平滑</option>
+          <option value="notch">平滑 + 50Hz 陷波</option>
+        </select>
+      </label>
+      <label class="chk"><input type="checkbox" id="chk-grid" checked> 心电纸网格</label>
+      <span class="sep"></span>
+      <button id="btn-sync-time" disabled>设备对时</button>
+      <button id="btn-get-config" disabled>读配置</button>
+      <button id="btn-get-axis" disabled>读三轴</button>
+      <button id="btn-stop-ecg" disabled title="向设备发送 STOP_ECG(0x05)">停止测量</button>
+    </div>
+
+    <div class="live-head">
+      <div class="hrbox">
+        <div class="hrnum"><span id="live-hr-big">--</span><small>bpm</small></div>
+        <div class="hrlabel">心率 HR <span id="live-hr" class="mono">--</span></div>
+      </div>
+      <div id="live-extra" class="live-extra">等待数据…</div>
+    </div>
+
+    <div class="canvas-wrap">
+      <canvas id="live-canvas" height="240"></canvas>
+      <div id="live-stat" class="canvas-stat mono"></div>
+    </div>
+
+    <details class="box">
+      <summary>设备配置 / 心率提醒（读取与写入）</summary>
+      <div class="cfgrow">
+        <div>
+          <h4>当前配置（GET_CONFIG 0x00）</h4>
+          <pre id="config-out" class="mono">尚未读取</pre>
+        </div>
+        <div>
+          <h4>修改心率提醒（SET_VIBRATE 0x04，3 字节）</h4>
+          <div class="cfgform">
+            <label class="chk"><input type="checkbox" id="chk-hr-alarm" checked> 开启振动提醒</label>
+            <label>阈值1（每 10 s 振动）<input id="cfg-hr-high1" type="number" min="0" max="255" value="120"></label>
+            <label>阈值2（每 2 s 振动）<input id="cfg-hr-high2" type="number" min="0" max="255" value="170"></label>
+            <button id="btn-set-vibrate" disabled>写入</button>
+          </div>
+          <p class="hint">据官方 SDK 语义：心率超过阈值1 每 10 秒振动一次，超过阈值2 每 2 秒振动一次。写入后建议再用「读配置」核对。</p>
+        </div>
+      </div>
+    </details>
+  </section>
+
+  <!-- ============================ 设备文件 ============================ -->
+  <section id="panel-files" class="panel">
+    <div class="toolbar">
+      <button id="btn-list-files" class="primary" disabled>刷新文件列表</button>
+      <span id="file-hint" class="hint">连接设备后点「刷新文件列表」。下载会走设备侧状态机（0xF1/0xF2/0xF3/0xF4），支持断点续传的起始偏移。</span>
+    </div>
+
+    <div id="dl-progress" class="progress hidden">
+      <div class="bar-outer"><div id="dl-bar" class="bar-inner"></div></div>
+      <div id="dl-text" class="mono">—</div>
+    </div>
+
+    <table class="files">
+      <thead>
+        <tr><th style="width:34%">文件名</th><th style="width:12%">类型</th><th style="width:14%">大小</th><th>操作</th></tr>
+      </thead>
+      <tbody id="file-table">
+        <tr><td colspan="4" class="empty">还没有文件列表</td></tr>
+      </tbody>
+    </table>
+    <p class="hint">
+      <b>「下载」</b>：把整个 <span class="mono">.dat</span> 读下来并存进浏览器的下载目录；是心电记录（R*）的话会顺手解码好，并在进度行给出
+      <b>「在记录回放里打开波形」</b>的链接（<b>不会自动切走标签页</b>，想看图点链接）。<br>
+      R* = 心电记录（差分压缩，125 Hz / 1 字节 1 点）；E* = 设备按键打的事件标记。
+      <b>下载前会自动暂停实时轮询</b>（0x03 每 200 ms 一次会和 0xF2/0xF3 抢设备），下载完自动恢复（若你之前开着）。<br>
+      <b>速度预期</b>：协议是「发一个 0xF3 → 等一个响应」串行的，所以速度上限就是 BLE 往返速度 ——
+      47 分钟记录（421 KB）大约 1 分钟，24 小时记录（约 11 MB）要十几到几十分钟，官方 App 同样慢。
+      要快就走 USB OTG 当 U 盘直接拷（见 <span class="mono">REPORT.md</span> §5 路线 B）。
+    </p>
+  </section>
+
+  <!-- ============================ 记录回放 ============================ -->
+  <section id="panel-records" class="panel">
+    <div class="toolbar">
+      <label class="filebtn">选择本地 .dat<input id="btn-load-dat" type="file" accept=".dat,.bin,application/octet-stream"></label>
+      <button id="btn-load-sample" class="primary">加载内置官方真实样本</button>
+      <span class="sep"></span>
+      <button id="btn-export-csv" disabled>导出 CSV</button>
+      <button id="btn-export-txt" disabled title="官方 AI 平台文本格式：F-0-01,125,II,405,...">导出官方 txt</button>
+      <button id="btn-export-png" disabled>导出 PNG</button>
+      <button id="btn-save-dat" disabled>保存 .dat</button>
+    </div>
+
+    <div id="record-meta" class="meta">还没有加载记录。</div>
+
+    <div class="canvas-wrap overview">
+      <canvas id="record-overview" height="70"></canvas>
+      <div class="canvas-stat">全览（整条记录包络）</div>
+    </div>
+
+    <div class="toolbar">
+      <button id="btn-record-prev" disabled>◀ 前一屏</button>
+      <button id="btn-record-next" disabled>后一屏 ▶</button>
+      <label>起始秒 <input id="sel-record-start" type="range" min="0" max="0" step="0.5" value="0" disabled></label>
+      <label>时间窗
+        <select id="sel-record-window" disabled>
+          <option value="2">2 s</option>
+          <option value="5">5 s</option>
+          <option value="10" selected>10 s</option>
+          <option value="30">30 s</option>
+          <option value="60">60 s</option>
+        </select>
+      </label>
+      <span class="mono" id="rec-start-label"></span>
+    </div>
+
+    <div class="canvas-wrap">
+      <canvas id="record-canvas" height="260"></canvas>
+    </div>
+
+    <div id="record-stats" class="meta mono">—</div>
+  </section>
+
+  <!-- ============================ 日志 ============================ -->
+  <section id="panel-log" class="panel">
+    <div class="toolbar">
+      <button id="btn-log-clear">清空</button>
+      <label class="chk"><input type="checkbox" id="chk-log-hex" checked> 显示收发十六进制</label>
+      <span class="hint">协议：<span class="mono">A5 | cmd | ~cmd | pkgType | pkgNo | len(LE16) | content | CRC8</span></span>
+    </div>
+    <div id="log-list" class="loglist mono"></div>
+  </section>
+</main>
+
+<footer>
+  <details class="box">
+    <summary>真机怎么连 / 已知限制 / 合规提醒</summary>
+    <ol>
+      <li><b>必须</b>用 Chrome 或 Edge（Firefox / Safari 不支持 Web Bluetooth），且电脑有蓝牙适配器、设备已开机贴在身上。</li>
+      <li>直接点「连接」→ 在浏览器弹窗里选名字以 <span class="mono">ER1</span> 开头的设备（ER1 / ER1S / ER1-S / ER1-H / ER1-W ... 同一套协议）。默认勾选「只看 ER1 系列」会把选择框里其它蓝牙设备过滤掉；如果你的浏览器不支持按名字过滤，页面会自动退回「显示全部设备」并提示你。页面默认就是真机模式，没有模式切换。</li>
+      <li><b>搜不到设备？</b>按顺序排查：①<b>手机上乐普 App 是否还连着它</b>——BLE 设备一旦被某个主机连上，通常就停止广播，浏览器这时候搜不到；先在 App 里断开（或关掉手机蓝牙）。②<b>页面上是否已经连着</b>——旧标签页会一直占着连接，先点「断开」或关掉旧标签页。③〔<b>推测</b>〕设备<b>离开身体后可能进入省电/停止广播状态</b>（官方把 <span class="mono">curStatus=0</span> 定义为「空闲待机（导联脱落）」，但 4 份官方文档都没有明说"离体就停广播"）；可以先贴回胸前或按一下设备按键唤醒，再等十几秒重扫。④〔经验，未核实〕Windows 上刚断开的主机需要几秒到几十秒才重新出现在扫描结果里，别急着连点。</li>
+      <li>本机没有蓝牙适配器时，浏览器会直接报「Bluetooth adapter not available」——这不是页面坏了，换一台有蓝牙的机器或插一个 USB 蓝牙 dongle 即可。只想看界面/流程不接设备：在地址后面加 <span class="mono">?mock=1</span>（模拟设备，用真实协议帧跑通全流程）。</li>
+      <li>手机（安卓 Chrome）也能用，但需要安全上下文：<span class="mono">adb reverse tcp:8787 tcp:8787</span> 后用手机打开 <span class="mono">http://localhost:8787/</span>。</li>
+      <li>协议无鉴权、无加密、无配对密钥：附近任何人拿到设备都能读心电数据（这是设备本身的安全现状，详见 <span class="mono">REPORT.md</span> §3.6）。</li>
+      <li>心电属敏感个人健康信息，自研实现不代表可用于诊断；采集、存储、分享请自行确认合规与厂商授权。</li>
+    </ol>
+  </details>
+  <p class="foot">协议与 <span class="mono">.dat</span> 格式来自 <span class="mono">com.lepu.lepucare v2.8.0</span> 反编译 + 官方 SDK/真实样本交叉验证（<span class="mono">REPORT.md</span>）。本页面纯前端、零依赖、数据不出本机。</p>
+</footer>
+
+<div id="toast" class="toast hidden"></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

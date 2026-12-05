@@ -1,0 +1,29 @@
+{
+  "name": "ecg-lake-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "ECG 数据湖前端：拖拽入库（Rust/WASM）+ DuckDB-WASM 看板（ECharts）",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "node test/pan.mjs && node test/workout.mjs && node test/workout-types.mjs",
+    "test:pan": "node test/pan.mjs",
+    "test:workout": "node test/workout.mjs && node test/workout-types.mjs"
+  },
+  "dependencies": {
+    "@duckdb/duckdb-wasm": "1.32.0",
+    "echarts": "5.6.0"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "vite": "7.3.7"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}

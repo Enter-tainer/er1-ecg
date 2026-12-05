@@ -1,0 +1,33 @@
+[package]
+name = "ecg-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "ER1 ECG decode + R-peak detection + RR/HRV metrics + parquet writers (native & wasm)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# 默认开启：原生 / wasm 都要写 parquet。
+# iOS（ecg-ffi）关掉它 —— 那条路只需要"流式喂样本、取逐拍 RR"，
+# 不写 parquet，也就不必把 zstd（C 代码）拖进交叉编译。
+default = ["parquet"]
+parquet = ["dep:parquet"]
+
+[dependencies]
+# parquet 低层 writer（不用 arrow：体积小、编码参数完全可控）
+parquet = { version = "57", default-features = false, features = ["zstd", "snap"], optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+js-sys = "0.3"
+
+[dev-dependencies]
+# 命令行参数解析，只给 examples / tests 用（**不进 wasm 产物**，也不进 ecg-cli）。
+# palc 是 clap 4 derive API 的轻量实现（oxalica/palc，alpha 阶段，故仅限 dev-dependency）。
+palc = "0.0.2"
+
+# 构建提示：wasm32 下 zstd-sys 需要 C 编译器
+#   $env:CC="clang"; $env:AR="llvm-ar"
+# 见 rust/README.md

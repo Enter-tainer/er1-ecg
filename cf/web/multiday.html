@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ECG 数据湖 · 周 / 月</title>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body class="md-standalone">
+    <header class="topbar">
+      <div class="brand">
+        <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2.5-7 4 14 2.5-7H21"/></svg>
+        <h1>心电看板 · 周 / 月</h1>
+      </div>
+      <nav class="tabs">
+        <a class="tab" href="./index.html">看板</a>
+        <a class="tab active" href="./multiday.html" aria-current="page">周 / 月</a>
+        <a class="tab" href="./upload.html">入库</a>
+      </nav>
+      <div class="badge" id="mode-badge">初始化…</div>
+    </header>
+
+    <main>
+      <p id="boot-hint" class="hint">正在加载周 / 月视图…</p>
+      <div id="multiday-standalone"></div>
+      <footer class="statusbar"><span id="status"></span></footer>
+    </main>
+
+    <script type="module" src="./src/multiday/main.ts"></script>
+  </body>
+</html>

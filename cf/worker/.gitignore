@@ -1,0 +1,5 @@
+# wrangler / miniflare 本地状态（本地 D1 + R2 模拟、临时目录）
+.wrangler/
+
+# 依赖（根 .gitignore 已忽略 node_modules/，这里再兜一层）
+node_modules/

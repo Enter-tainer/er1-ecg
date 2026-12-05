@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ECG 数据湖 · 入库</title>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2.5-7 4 14 2.5-7H21"/></svg>
+        <h1>心电看板 · 入库</h1>
+      </div>
+      <nav class="tabs">
+        <a class="tab" href="./index.html">看板</a>
+        <a class="tab active" href="./upload.html">入库</a>
+      </nav>
+      <div class="badge" id="env-badge">初始化…</div>
+    </header>
+
+    <main>
+      <section class="card">
+        <div class="card-head">
+          <h2>wasm 与网络</h2>
+          <span class="hint">入库全部在浏览器里算完再传；原始 .dat 不上传</span>
+        </div>
+        <div id="env-body" class="probe-body">检查中…</div>
+        <label class="hint" style="display: flex; gap: 6px; align-items: center; margin-top: 8px">
+          <input type="checkbox" id="dry-run" />
+          演练模式（只走流程，不写 R2 / 不提交 D1；可在没有 Worker 时验证界面与状态机）
+        </label>
+      </section>
+
+      <section class="card">
+        <div class="dropzone" id="dropzone">
+          <div class="big">把 ER1 的 R*.dat 拖到这里</div>
+          <div class="hint">
+            或点击选择文件（可多选）。文件名必须是 <code>RYYYYMMDDHHMMSS</code>（<code>.dat</code> 扩展名可有可无）。
+            解码 / 检峰 / 算指标 / 写 parquet 全部在本机浏览器完成，只把 parquet 和索引传上去。
+          </div>
+          <input type="file" id="file-input" multiple hidden />
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>任务</h2>
+          <div class="controls">
+            <button class="btn ghost" id="clear-done">清空已完成</button>
+          </div>
+        </div>
+        <div class="jobs" id="jobs"></div>
+        <div class="hint" id="jobs-empty">还没有任务。拖文件进来开始。</div>
+      </section>
+    </main>
+
+    <footer class="statusbar"><span id="status"></span></footer>
+    <script type="module" src="./src/upload.ts"></script>
+  </body>
+</html>
+
+

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	  ER1RRBridge.entitlements —— 只声明 App **自己**需要的 capability。
+
+	  为什么只有一条：
+	    * HealthKitWriter.m 只做 HKHealthStore saveObjects（心率 / HRV），
+	      没有 HKObserverQuery / enableBackgroundDelivery → 不需要
+	      com.apple.developer.healthkit.background-delivery，
+	      也没有 health-records 之类 clincal 权限。
+	    * 不写 application-identifier / com.apple.developer.team-identifier /
+	      keychain-access-groups / application-groups：那些是**签名**时才成立的值，
+	      属于证书+描述文件（见 ~/taobao-cert/entitlements.plist），
+	      照抄别人的 team 只会让 Xcode 侧配置自相矛盾。
+	    * 真机包的签名 entitlements 由 ~/taobao-cert/resign.sh 注入
+	      （它用的是淘宝证书那份 entitlements.plist，里面本来就有 healthkit=true）。
+	      本文件在 CODE_SIGNING_ALLOWED=NO 的未签名构建里只影响工程配置，
+	      不会进产物；留着它是为了让 Xcode 里"Capabilities → HealthKit"与实际一致，
+	      并且将来切到真签名时不用再补。
+	-->
+	<key>com.apple.developer.healthkit</key>
+	<true/>
+</dict>
+</plist>
