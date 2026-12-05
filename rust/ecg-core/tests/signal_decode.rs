@@ -227,7 +227,7 @@ fn detect_24h_under_2s() {
         mv.len() as f64 / dt.as_secs_f64() / 1e6
     );
     assert!(dt.as_secs_f64() < 2.0, "24 h 检测耗时 {dt:?} 超过 2 s");
-    // 峰值数回归（同一条记录、同一算法，必须完全一致）
-    assert_eq!(peaks.len(), 109_268);
+    // 峰值数回归（同一条记录、rus2.0 确定结果；旧 rus1.0 为 109_268，漏掉 48 拍运动段）
+    assert_eq!(peaks.len(), 109_340);
 }
 
