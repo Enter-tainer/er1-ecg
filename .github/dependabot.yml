@@ -1,0 +1,64 @@
+# Dependabot：只做版本更新，按生态分组，避免一周冒出十几个 PR。
+#
+# 安全更新（security updates）不受本文件控制，由仓库的 Dependabot alerts 自动驱动，
+# 也就是 <https://github.com/Enter-tainer/er1-ecg/security/dependabot> 里那些。
+#
+# 设计取舍：
+#   * minor + patch 合成一个分组 PR —— 这类升级绝大多数只要 CI 绿就能合；
+#   * major 单独一个 PR —— 大版本一定有破坏性改动，必须人看，不能混进分组。
+version: 2
+
+updates:
+  # ---- GitHub Actions --------------------------------------------------
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # ---- Python（uv.lock）-----------------------------------------------
+  # 用 uv 而不是 pip：只有它能正确解析 uv.lock，pip 生态看不到锁文件。
+  - package-ecosystem: uv
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      python-minor:
+        applies-to: version-updates
+        update-types: ["minor", "patch"]
+
+  # ---- Rust（rust/Cargo.lock）----------------------------------------
+  - package-ecosystem: cargo
+    directory: "/rust"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      rust-minor:
+        applies-to: version-updates
+        update-types: ["minor", "patch"]
+
+  # ---- 前端（cf/web）--------------------------------------------------
+  - package-ecosystem: npm
+    directory: "/cf/web"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      web-minor:
+        applies-to: version-updates
+        update-types: ["minor", "patch"]
+
+  # ---- Worker（cf/worker）---------------------------------------------
+  - package-ecosystem: npm
+    directory: "/cf/worker"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      worker-minor:
+        applies-to: version-updates
+        update-types: ["minor", "patch"]

@@ -28,7 +28,7 @@ jobs:
     name: Rust（测试 + wasm32 编译）
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: 安装 Rust
         uses: dtolnay/rust-toolchain@stable
@@ -59,13 +59,13 @@ jobs:
     name: CF Access 鉴权（安全边界）
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 10
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "24"
           cache: pnpm
@@ -89,7 +89,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: rust
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: 安装 Rust
         uses: dtolnay/rust-toolchain@stable
@@ -109,11 +109,11 @@ jobs:
           AR: llvm-ar
         run: wasm-pack build rust/ecg-core --release --target web --out-dir "$PWD/cf/web/src/wasm" --out-name ecg_core
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 10
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "24"
           cache: pnpm
@@ -168,7 +168,7 @@ jobs:
     name: iOS 锻炼同步状态机
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: 游标、回执和失败恢复
         run: |
           swiftc ios/app/WorkoutSyncState.swift ios/tests/workout-sync/main.swift -o "$RUNNER_TEMP/workout-state-test"
