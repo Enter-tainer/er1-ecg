@@ -581,7 +581,15 @@ mod tests {
     fn synth_ecg_dat() -> Vec<u8> {
         let n = 125 * 600;
         let samples: Vec<i16> = (0..n)
-            .map(|i| (1500.0 * (i as f64 / 125.0 * std::f64::consts::TAU).sin()).round() as i16)
+            .map(|i| {
+                let phase = i % 125;
+                let dist = (phase as isize - 62).abs();
+                if dist < 4 {
+                    (1500.0 * (1.0 - dist as f64 / 4.0)).round() as i16
+                } else {
+                    0
+                }
+            })
             .collect();
         synth_dat(&samples, 600)
     }

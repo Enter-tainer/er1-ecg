@@ -28,8 +28,8 @@ use std::slice;
 
 use ecg_core::StreamDetector;
 
-/// 公式/编码版本号（跟着 `ecg-core::METRICS_VERSION` 走）
-pub const ECG_FFI_VERSION: &str = "rus1.0";
+/// 公式/编码版本号（跟着 `ecg-core::EVENTS_VERSION` 走）
+pub const ECG_FFI_VERSION: &str = "rus2.0";
 
 /// 逐拍结果。C/ObjC 侧按同样布局声明（f64, i64, f64, f32 + 4 字节对齐填充）。
 #[repr(C)]
@@ -95,7 +95,7 @@ fn as_stream<'a>(p: *mut c_void) -> Option<&'a mut FfiStream> {
 #[no_mangle]
 pub extern "C" fn ecg_version() -> *const c_char {
     // 编译期就带 NUL，直接转指针
-    concat!("rus1.0", "\0").as_ptr() as *const c_char
+    concat!("rus2.0", "\0").as_ptr() as *const c_char
 }
 
 /// 创建流式检测器。`sample_rate` 传 0 = 默认 125 Hz。失败返回 NULL。

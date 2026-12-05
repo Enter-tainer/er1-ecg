@@ -178,7 +178,7 @@ class MockRecord implements EcgRecordHandle {
       n_nn: peaks.len,
       mean_sqi: 0.95,
       signal_version: 'l0-1',
-      events_version: 'rus1.0',
+      events_version: 'rus2.0',
       metrics_version: 'rus1.0',
       source: 'web-wasm-mock',
     });

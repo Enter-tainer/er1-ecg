@@ -38,7 +38,8 @@ pub use types::{Beat, Beats, ParquetBundle, Peaks, Record, RecordMeta};
 
 /// 编码/公式版本号。云端的数字必须带版本，否则与本地 Python 产出口径无法区分。
 pub const SIGNAL_VERSION: &str = "l0-1";
-pub const EVENTS_VERSION: &str = "rus1.0";
+/// `rus2.0`（TECH-113）：8–20 Hz + Hamilton 8 拍中位 + `p97/p20` 噪声门控 + QRS 模板缺口回捞。
+pub const EVENTS_VERSION: &str = "rus2.0";
 /// `rus1.1`：`hr_1min` 追加 `hr_p05` / `hr_p95`（逐拍瞬时 HR 的 5%/95% 分位，仅统计口径，
 /// 不改变逐拍/检峰结果）。
 pub const METRICS_VERSION: &str = "rus1.1";
