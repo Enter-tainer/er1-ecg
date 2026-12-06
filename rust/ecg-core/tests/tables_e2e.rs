@@ -50,6 +50,7 @@ fn load_beats() -> Option<Beats> {
             rr_local_median_ms: 0.0,
             artifact_suspect: false,
             missed_beat_suspect: f[5] == "1",
+            ..Default::default()
         });
     }
     Some(Beats { beats })

@@ -772,3 +772,116 @@ tr.dim td {
     font-size: 11px;
   }
 }
+
+/* ---- 早搏与异常搏动卡片（TECH-114）---- */
+.ectopy-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pill-warn {
+  font-size: 11px;
+  font-weight: 500;
+  color: #92400e;
+  background: #fef3c7;
+  border: 1px solid #fde68a;
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.ectopy-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.ectopy-kpi {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sub);
+  padding: 8px 10px;
+  background: #f8fafc;
+}
+
+.ectopy-kpi .ek-label {
+  font-size: 11px;
+  color: var(--ink-dim);
+}
+
+.ectopy-kpi .ek-val {
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  margin-top: 2px;
+}
+
+.ectopy-kpi .ek-sub {
+  font-size: 11px;
+  color: var(--ink-dim);
+  margin-top: 2px;
+}
+
+.ectopy-list-wrap {
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sub);
+  background: #fff;
+  max-height: 240px;
+  overflow: auto;
+}
+
+.ectopy-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.ectopy-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.ectopy-row:last-child {
+  border-bottom: 0;
+}
+
+.ectopy-row:hover {
+  background: #f1f5f9;
+}
+
+.ectopy-tag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 5px;
+}
+
+.ectopy-tag.pvc {
+  color: #b91c1c;
+  background: #fee2e2;
+}
+
+.ectopy-tag.pac {
+  color: #6d28d9;
+  background: #ede9fe;
+}
+
+.ectopy-meta {
+  color: var(--ink-dim);
+  margin-left: auto;
+  white-space: nowrap;
+}

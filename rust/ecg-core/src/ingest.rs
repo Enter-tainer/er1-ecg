@@ -210,7 +210,7 @@ pub fn ingest_record_at_run(
     source: &str,
     decode_stage: &'static str,
 ) -> Result<IngestRun, String> {
-    let mut timings = Vec::with_capacity(5);
+    let mut timings = Vec::with_capacity(6);
     timings.push(StageTiming { stage: decode_stage, ms: 0.0 });
     let rid = rec.meta.rid.clone();
 
@@ -223,8 +223,12 @@ pub fn ingest_record_at_run(
     timings.push(StageTiming { stage: "R 峰检测", ms: ms_since(t) });
 
     let t = Instant::now();
-    let beats = crate::rr::build_beats(&rec.meta, &peaks);
+    let mut beats = crate::rr::build_beats(&rec.meta, &peaks);
     timings.push(StageTiming { stage: "RR / 质量标记", ms: ms_since(t) });
+
+    let t = Instant::now();
+    crate::ectopy::annotate_ectopy(&mv, rec.meta.fs, &mut beats);
+    timings.push(StageTiming { stage: "早搏分类 (PVC/PAC)", ms: ms_since(t) });
 
     let t = Instant::now();
     let bundle = match computed_at_ms {

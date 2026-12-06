@@ -249,6 +249,7 @@ impl Col {
     }
 
     /// 全 NULL 列（`§8 暂 NULL` 用这个，保证列存在且类型正确）。
+    #[allow(dead_code)]
     fn nulls(name: &'static str, kind: Kind, n: usize) -> Self {
         let data = match kind {
             Kind::SmallInt | Kind::Int32 => ColData::I32(vec![None; n]),
@@ -538,17 +539,34 @@ pub(crate) fn events_columns(beats: &Beats, computed_at_ms: i64) -> Vec<Col> {
         c_f32("rr_ms", bs.iter().map(|b| Some(b.rr_ms)).collect()),
         c_bool("is_nn", bs.iter().map(|b| Some(b.is_nn)).collect()),
         c_f32("quality", bs.iter().map(|b| Some(b.quality)).collect()),
-        // 形态学/早搏列：需要回读 L0 波形，属富化层 ⇒ NULL（列保留）。
-        // `artifact_suspect` 的真值口径是波形侧 `prominence_ratio < 0.50`（SPEC §1.2），
-        // **不是** RR 侧的 `rr_ratio_local`；MVP 没有形态学输入，写 NULL 而不是代理值，
-        // 避免"同列名两套公式、跨记录静默混用"。
-        Col::nulls("morph_corr", Kind::Float32, n),
-        Col::nulls("prominence_ratio", Kind::Float32, n),
-        Col::nulls("qrs_width_ms", Kind::Float32, n),
-        Col::nulls("ectopic_class", Kind::Utf8, n),
-        Col::nulls("ectopic_rule", Kind::Utf8, n),
-        Col::nulls("artifact_suspect", Kind::Bool, n),
-        Col::nulls("ectopic_reliable", Kind::Bool, n),
+        c_f32("morph_corr", bs.iter().map(|b| b.morph_corr).collect()),
+        c_f32(
+            "prominence_ratio",
+            bs.iter().map(|b| b.prominence_ratio).collect(),
+        ),
+        c_f32("qrs_width_ms", bs.iter().map(|b| b.qrs_width_ms).collect()),
+        c_str(
+            "ectopic_class",
+            bs.iter()
+                .map(|b| b.ectopic_class.map(|c| c.as_str().to_string()))
+                .collect(),
+        ),
+        c_str(
+            "ectopic_rule",
+            bs.iter()
+                .map(|b| b.ectopic_rule.map(|s| s.to_string()))
+                .collect(),
+        ),
+        c_bool(
+            "artifact_suspect",
+            bs.iter()
+                .map(|b| b.artifact_evaluated.then_some(b.artifact_suspect))
+                .collect(),
+        ),
+        c_bool(
+            "ectopic_reliable",
+            bs.iter().map(|b| b.ectopic_reliable).collect(),
+        ),
         c_f32(
             "rr_ratio_local",
             bs.iter().map(|b| Some(b.rr_ratio_local)).collect(),

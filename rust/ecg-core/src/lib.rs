@@ -18,6 +18,7 @@ pub mod decode;
 pub mod ingest;
 pub mod daily;
 pub mod daily_support;
+pub mod ectopy;
 pub mod l0;
 pub mod metrics;
 pub mod nn;
@@ -34,12 +35,11 @@ pub mod wasm;
 
 pub use nn::{filter_nn, NnWindow};
 pub use rpeak::{StreamBeat, StreamDetector};
-pub use types::{Beat, Beats, ParquetBundle, Peaks, Record, RecordMeta};
+pub use types::{Beat, Beats, EctopicClass, ParquetBundle, Peaks, Record, RecordMeta};
 
 /// 编码/公式版本号。云端的数字必须带版本，否则与本地 Python 产出口径无法区分。
 pub const SIGNAL_VERSION: &str = "l0-1";
-/// `rus2.0`（TECH-113）：8–20 Hz + Hamilton 8 拍中位 + `p97/p20` 噪声门控 + QRS 模板缺口回捞。
-pub const EVENTS_VERSION: &str = "rus2.0";
-/// `rus1.1`：`hr_1min` 追加 `hr_p05` / `hr_p95`（逐拍瞬时 HR 的 5%/95% 分位，仅统计口径，
-/// 不改变逐拍/检峰结果）。
-pub const METRICS_VERSION: &str = "rus1.1";
+/// `rus2.1`（TECH-114）：`rus2.0` + `EctopyNet` int8 + Context-SQI 早搏分析（PVC/PAC）。
+pub const EVENTS_VERSION: &str = "rus2.1";
+/// `rus1.2`（TECH-114）：`rus1.1` + 早搏汇总（`pvc_like_count`/`pac_like_count`/连发/二联律/负荷）。
+pub const METRICS_VERSION: &str = "rus1.2";

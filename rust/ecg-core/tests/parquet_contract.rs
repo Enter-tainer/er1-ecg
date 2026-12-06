@@ -78,6 +78,7 @@ fn synthetic_beats(n: usize) -> Beats {
             rr_local_median_ms: 850.0,
             artifact_suspect: false,
             missed_beat_suspect: false,
+            ..Default::default()
         });
         ts += rr as i64;
     }

@@ -46,6 +46,13 @@ export interface HourlyRow {
   min_hr: number | null;
   max_hr: number | null;
   rsp_bpm: number | null;
+  n_beats?: number | null;
+  pvc_like_count?: number | null;
+  pac_like_count?: number | null;
+  couplets?: number | null;
+  triplets?: number | null;
+  bigeminy_runs?: number | null;
+  nsvt?: number | null;
   ectopic_count?: number | null;
   pause_count_gt2s?: number | null;
   record_id?: string | null;

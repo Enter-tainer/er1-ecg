@@ -163,6 +163,27 @@
       <div class="hint" id="trend-note"></div>
     </section>
 
+    <section class="card" id="ectopy-card">
+      <div class="card-head">
+        <div class="ectopy-title">
+          <h2>早搏与异常搏动</h2>
+          <span class="pill-warn">非诊断结论，仅供趋势观察</span>
+        </div>
+        <div class="controls">
+          <div class="seg" id="ectopy-filter" role="radiogroup" aria-label="早搏筛选"></div>
+        </div>
+      </div>
+      <div class="ectopy-kpis" id="ectopy-kpis"></div>
+      <div class="chart short" id="chart-ectopy"></div>
+      <div class="hint" id="ectopy-hint"></div>
+      <div class="ectopy-list-wrap" id="ectopy-list-wrap" hidden>
+        <div class="ectopy-list" id="ectopy-list"></div>
+      </div>
+      <div class="hint">
+        算法识别结果（PVC_like / PAC_like）仅用于个人长期趋势观察与定位波形复核，不构成医疗诊断结论。点击任意事件可跳转下方原始波形验证。
+      </div>
+    </section>
+
     <section class="card" id="wave-card">
       <div class="card-head">
         <h2>原始波形（L0）</h2>

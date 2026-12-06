@@ -1427,6 +1427,45 @@ fn build_hourly(beats: &[&Beat]) -> Vec<HourlyRow> {
             row.pause_count_gt3s = ev.pause_count_gt3s;
         }
         row.missed_beat_suspect_count = g.beats.iter().filter(|b| b.missed_beat_suspect).count() as i64;
+        if g.beats.iter().any(|b| b.artifact_evaluated) {
+            let ect_codes: Vec<u8> = g
+                .beats
+                .iter()
+                .map(|b| b.ectopic_class.map(|c| c.as_u8()).unwrap_or(0))
+                .collect();
+            let pvc_cnt = g
+                .beats
+                .iter()
+                .filter(|b| b.ectopic_class == Some(crate::types::EctopicClass::PvcLike))
+                .count() as i64;
+            let pac_cnt = g
+                .beats
+                .iter()
+                .filter(|b| b.ectopic_class == Some(crate::types::EctopicClass::PacLike))
+                .count() as i64;
+            let rel_cnt = g
+                .beats
+                .iter()
+                .filter(|b| b.ectopic_class.is_some() && b.ectopic_reliable == Some(true))
+                .count() as i64;
+            let ar = crate::daily_support::arrhythmia_patterns(&rr, &ect_codes);
+            row.pvc_like_count = pvc_cnt;
+            row.pac_like_count = pac_cnt;
+            row.ectopic_count = pvc_cnt + pac_cnt;
+            row.ectopic_reliable_count = rel_cnt;
+            row.couplets = ar.couplets;
+            row.triplets = ar.triplets;
+            row.nsvt = ar.nsvt.unwrap_or(0);
+            row.bigeminy_runs = ar.bigeminy_runs;
+            row.pvc_burden_pct = ar.pvc_burden_pct;
+            row.pac_burden_pct = ar.pac_burden_pct;
+            row.ectopic_burden_pct = match (ar.pvc_burden_pct, ar.pac_burden_pct) {
+                (Some(a), Some(b)) => Some(a + b),
+                _ => None,
+            };
+            let tot_h = rr.iter().sum::<f64>() / 3_600_000.0;
+            row.ectopic_per_hour = (tot_h > 0.0).then_some(row.ectopic_count as f64 / tot_h);
+        }
         rows.push(row);
     }
     rows
@@ -1509,6 +1548,37 @@ fn build_record_summary(beats: &[&Beat], hrv: &[Hrv5MinRow]) -> Vec<RecordSummar
     row.irregular_burden_pct = ev.irregular_burden_pct;
     row.irregular_window_count = Some(ev.irregular_window_count);
     row.irregular_window_total = Some(ev.irregular_window_total);
+    if beats.iter().any(|b| b.artifact_evaluated) {
+        let ect_codes: Vec<u8> = beats
+            .iter()
+            .map(|b| b.ectopic_class.map(|c| c.as_u8()).unwrap_or(0))
+            .collect();
+        let pvc_cnt = beats
+            .iter()
+            .filter(|b| b.ectopic_class == Some(crate::types::EctopicClass::PvcLike))
+            .count() as i64;
+        let pac_cnt = beats
+            .iter()
+            .filter(|b| b.ectopic_class == Some(crate::types::EctopicClass::PacLike))
+            .count() as i64;
+        let rel_cnt = beats
+            .iter()
+            .filter(|b| b.ectopic_class.is_some() && b.ectopic_reliable == Some(true))
+            .count() as i64;
+        let ar = crate::daily_support::arrhythmia_patterns(&rr, &ect_codes);
+        row.pvc_like_count = pvc_cnt;
+        row.pac_like_count = pac_cnt;
+        row.ectopic_count = pvc_cnt + pac_cnt;
+        row.ectopic_reliable_count = rel_cnt;
+        row.couplets = ar.couplets;
+        row.triplets = ar.triplets;
+        row.nsvt = ar.nsvt.unwrap_or(0);
+        row.bigeminy_runs = ar.bigeminy_runs;
+        row.pvc_burden_pct = ar.pvc_burden_pct;
+        row.pac_burden_pct = ar.pac_burden_pct;
+        let tot_h = rr.iter().sum::<f64>() / 3_600_000.0;
+        row.ectopic_per_hour = (tot_h > 0.0).then_some(row.ectopic_count as f64 / tot_h);
+    }
     vec![row]
 }
 
@@ -1666,6 +1736,7 @@ mod tests {
                 rr_local_median_ms: 800.0,
                 artifact_suspect: false,
                 missed_beat_suspect: false,
+                ..Default::default()
             });
         }
         beats.last_mut().unwrap().rr_ms = f32::NAN;

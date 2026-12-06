@@ -209,7 +209,30 @@ impl Peaks {
     }
 }
 
-/// 逐拍信息 = L1 `events` 表的一行（MVP 子集；形态学/早搏列为 None）。
+/// 早搏形态学分类（L1 `events.ectopic_class`；TECH-114）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EctopicClass {
+    PvcLike,
+    PacLike,
+}
+
+impl EctopicClass {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::PvcLike => "PVC_like",
+            Self::PacLike => "PAC_like",
+        }
+    }
+
+    pub const fn as_u8(self) -> u8 {
+        match self {
+            Self::PvcLike => 1,
+            Self::PacLike => 2,
+        }
+    }
+}
+
+/// 逐拍信息 = L1 `events` 表的一行。
 #[derive(Clone, Debug, Default)]
 pub struct Beat {
     /// R 峰整数样本位。
@@ -228,17 +251,24 @@ pub struct Beat {
     pub rr_ratio_local: f32,
     /// 该拍邻域 31 拍滑动中位数（ms），供指标复用，避免重复计算。
     pub rr_local_median_ms: f32,
-    /// 噪声尖峰嫌疑（行级属性）。
-    ///
-    /// **真值口径是波形侧的 `prominence_ratio < 0.50`**（`nk2/SPEC.md` §1.2），
-    /// 需要回读 L0 做形态学，不在浏览器 MVP 里。因此：
-    /// * `build_beats` 一律置 `false`，**不要**用 RR 侧的 `rr_ratio_local < 0.50` 冒充
-    ///   （那是另一个量，同名不同义会让跨记录的数值静默混用）；
-    /// * 写 parquet 时 `events.artifact_suspect` 列写 **NULL**（"未知"），
-    ///   不要写 `false` —— 那是"确定无伪差"的错误断言。
+    /// 噪声尖峰/体动伪差嫌疑（行级属性）。
     pub artifact_suspect: bool,
     /// `rr_ratio_local > 1.8 && !is_nn`（疑似漏检 R 峰，**不等于停搏**）。
     pub missed_beat_suspect: bool,
+    /// 与局部正常模板的相关系数（lag-invariant `d ∈ {-2..=2}`；未算或跳过则为 None）。
+    pub morph_corr: Option<f32>,
+    /// R 峰相对邻域正常拍峰峰值的突出度比例（未算或跳过则为 None）。
+    pub prominence_ratio: Option<f32>,
+    /// 20% 峰值宽度粗测 QRS 宽度（ms，仅作参考）。
+    pub qrs_width_ms: Option<f32>,
+    /// 早搏推断类别（`PVC_like` / `PAC_like`；非早搏为 `None`）。
+    pub ectopic_class: Option<EctopicClass>,
+    /// 早搏判别规则来源（如 `ectopy_nn_v3` / `ectopy_nn_v3_run`）。
+    pub ectopic_rule: Option<&'static str>,
+    /// 早搏裁决是否可信（非噪声伪差）。
+    pub ectopic_reliable: Option<bool>,
+    /// 是否已执行过 L0 波形侧早搏/伪差评估（区分 `build_beats` 纯 RR 单元测试与完整流水线）。
+    pub artifact_evaluated: bool,
 }
 
 /// 逐拍序列。
