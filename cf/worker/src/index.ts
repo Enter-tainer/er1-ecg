@@ -15,7 +15,8 @@
  * 静态站后端，也是只读的 parquet 字节出口，所以浏览器里不需要 CORS。
  */
 
-import { HttpError, requireAccess, type Env } from "./auth"
+import { MAX_SQL_BODY_BYTES, runAgentSql } from "./agent_sql"
+import { HttpError, requireAccess, type AccessIdentity, type Env } from "./auth"
 import { commitRecord, deleteRecord, getRecord, listRecords } from "./catalog"
 import { listDaily, upsertDaily } from "./daily"
 import { putObject, serveObject } from "./objects"
@@ -106,9 +107,30 @@ const PREFIX_FILE = "/f/"
 const SLEEP_INGEST_PATH = "/api/sleep/ingest"
 const SLEEP_NIGHTS_PATH = "/api/sleep/nights"
 
-async function route(request: Request, env: Env, url: URL): Promise<Response> {
+async function route(request: Request, env: Env, url: URL, identity: AccessIdentity): Promise<Response> {
   const path = url.pathname
   const method = request.method
+
+  // ---- CLI / Agent 会话探测（CF Access Managed OAuth 入口，与 traceveil 对齐）----
+  if (path === "/api/agent/me" || path === "/api/agent/me/") {
+    if (method !== "GET") return methodNotAllowed("GET")
+    return json({
+      ok: true,
+      authenticated: true,
+      sub: identity.sub ?? null,
+      email: identity.email ?? null,
+      iss: identity.iss,
+      exp: identity.exp,
+      local_dev: identity.dev,
+    })
+  }
+
+  // ---- CLI / Agent 只读 D1 SQL 查询 ----
+  if (path === "/api/agent/sql" || path === "/api/agent/sql/") {
+    if (method !== "POST") return methodNotAllowed("POST")
+    const body = await readJsonBody(request, MAX_SQL_BODY_BYTES)
+    return json(await runAgentSql(env, body))
+  }
 
   // ---- 只读字节出口（R2 Range 代理）----
   if (path.startsWith(PREFIX_FILE)) {
@@ -214,8 +236,8 @@ export default {
     try {
       if (isApiRoute || isFileRoute) {
         // 先鉴权再路由：未通过的请求连「路由是否存在」都不暴露
-        await requireAccess(request, env)
-        return await route(request, env, url)
+        const identity = await requireAccess(request, env)
+        return await route(request, env, url, identity)
       }
 
       // 正常情况下静态资源由 assets 层直接返回，走不到这里。

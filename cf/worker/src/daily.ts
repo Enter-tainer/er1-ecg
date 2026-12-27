@@ -138,10 +138,11 @@ function isoDay(raw: string | null, what: string): string | null {
 }
 
 /**
- * `GET /api/daily?from=YYYY-MM-DD&to=YYYY-MM-DD`
+ * `GET /api/daily?from=YYYY-MM-DD&to=YYYY-MM-DD[&extra=1]`
  *
  * 默认返回全部（个人数据一年 365 行，很小）；`from`/`to` 都是闭区间。
- * 只查 `daily` 主表；`daily_extra` 不暴露给看板（需要时另行加接口）。
+ * 传 `extra=1` 时并行拉取 `daily_extra` 的 17 列频域/非线性指标并在 JS 侧按 `day` 合并
+ * （避免 SQL JOIN 触发 D1 单次查询 100 列上限）。
  */
 export async function listDaily(
   env: Env,
@@ -149,6 +150,7 @@ export async function listDaily(
 ): Promise<{ rows: DailyRow[]; count: number }> {
   const from = isoDay(url.searchParams.get("from"), "from")
   const to = isoDay(url.searchParams.get("to"), "to")
+  const includeExtra = url.searchParams.get("extra") === "1" || url.searchParams.get("include_extra") === "1"
   const params: string[] = []
   const where: string[] = []
   if (from) {
@@ -163,7 +165,24 @@ export async function listDaily(
   const stmt = env.DB.prepare(
     `SELECT * FROM daily ${clause} ORDER BY day ASC LIMIT ${DEFAULT_MAX_DAYS}`,
   )
-  const res = await (params.length ? stmt.bind(...params) : stmt).all<DailyRow>()
-  const rows = (res.results ?? []) as DailyRow[]
+  const mainQuery = (params.length ? stmt.bind(...params) : stmt).all<DailyRow>()
+  if (!includeExtra) {
+    const res = await mainQuery
+    const rows = (res.results ?? []) as DailyRow[]
+    return { rows, count: rows.length }
+  }
+  const extraStmt = env.DB.prepare(
+    `SELECT * FROM daily_extra ${clause} ORDER BY day ASC LIMIT ${DEFAULT_MAX_DAYS}`,
+  )
+  const extraQuery = (params.length ? extraStmt.bind(...params) : extraStmt).all<DailyRow>()
+  const [res, extraRes] = await Promise.all([mainQuery, extraQuery])
+  const extraByDay = new Map<string, DailyRow>()
+  for (const row of (extraRes.results ?? []) as DailyRow[]) {
+    extraByDay.set(row.day, row)
+  }
+  const rows = ((res.results ?? []) as DailyRow[]).map((row) => {
+    const extra = extraByDay.get(row.day)
+    return extra ? { ...row, ...extra } : row
+  })
   return { rows, count: rows.length }
 }

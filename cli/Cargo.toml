@@ -1,0 +1,33 @@
+[package]
+name = "er1-ecg-cli"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Fast native CLI for querying cloud ER1 ECG, HRV, sleep, and workout data via Cloudflare Access Managed OAuth"
+
+[[bin]]
+name = "er1"
+path = "src/main.rs"
+
+[dependencies]
+base64 = "0.22"
+bytes = "1"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive", "env"] }
+parquet = { version = "57", default-features = false, features = ["zstd", "snap"] }
+rand = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "native-tls", "charset"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+url = "2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
