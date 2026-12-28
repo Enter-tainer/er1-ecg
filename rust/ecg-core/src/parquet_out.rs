@@ -1008,6 +1008,63 @@ fn build_bundle_parallel(rec: &Record, beats: &Beats, computed_at_ms: i64) -> Pa
 }
 
 /// 单表序列化到字节（生产路径走 [`build_bundle_at`]，**一次**算指标再写 6 个产物）。
+
+/// 写跨记录按日合并的 `events` Parquet（显式附带 `record_id` 列，供 compaction/backfill 使用）。
+pub fn write_events_with_rid(
+    items: &[(&str, &crate::types::Beat)],
+    computed_at_ms: i64,
+) -> Result<Vec<u8>, String> {
+    let mut rids: Vec<Option<String>> = Vec::with_capacity(items.len());
+    let mut filtered: Vec<&crate::types::Beat> = Vec::with_capacity(items.len());
+    for &(rid, b) in items {
+        if b.rr_ms.is_finite() {
+            rids.push(Some(rid.to_string()));
+            filtered.push(b);
+        }
+    }
+    let beats_owned = Beats {
+        beats: filtered.into_iter().cloned().collect(),
+    };
+    let mut cols = events_columns(&beats_owned, computed_at_ms);
+    cols.push(c_str("record_id", rids));
+    single_table(cols, "events")
+}
+
+/// 写跨记录按月合并的 `hr_1min` Parquet（显式附带 `record_id` 列）。
+pub fn write_hr_1min_with_rid(
+    items: &[(&str, &Hr1MinRow)],
+    computed_at_ms: i64,
+) -> Result<Vec<u8>, String> {
+    let rids: Vec<Option<String>> = items.iter().map(|(r, _)| Some((*r).to_string())).collect();
+    let rows: Vec<Hr1MinRow> = items.iter().map(|(_, row)| (*row).clone()).collect();
+    let mut cols = hr_1min_columns(&rows, computed_at_ms);
+    cols.push(c_str("record_id", rids));
+    single_table(cols, "hr_1min")
+}
+
+/// 写跨记录按月合并的 `hrv_5min` Parquet（显式附带 `record_id` 列）。
+pub fn write_hrv_5min_with_rid(
+    items: &[(&str, &Hrv5MinRow)],
+    computed_at_ms: i64,
+) -> Result<Vec<u8>, String> {
+    let rids: Vec<Option<String>> = items.iter().map(|(r, _)| Some((*r).to_string())).collect();
+    let rows: Vec<Hrv5MinRow> = items.iter().map(|(_, row)| (*row).clone()).collect();
+    let mut cols = hrv_5min_columns(&rows, computed_at_ms);
+    cols.push(c_str("record_id", rids));
+    single_table(cols, "hrv_5min")
+}
+
+/// 写跨记录按月合并的 `hourly` Parquet（显式附带 `record_id` 列）。
+pub fn write_hourly_with_rid(
+    items: &[(&str, &HourlyRow)],
+    computed_at_ms: i64,
+) -> Result<Vec<u8>, String> {
+    let rids: Vec<Option<String>> = items.iter().map(|(r, _)| Some((*r).to_string())).collect();
+    let rows: Vec<HourlyRow> = items.iter().map(|(_, row)| (*row).clone()).collect();
+    let mut cols = hourly_columns(&rows, computed_at_ms);
+    cols.push(c_str("record_id", rids));
+    single_table(cols, "hourly")
+}
 ///
 /// 接受已经算好的 `MetricsTables`，所以可以逐表计时而不重复计算指标。
 ///

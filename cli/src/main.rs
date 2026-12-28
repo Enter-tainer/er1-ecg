@@ -4,7 +4,9 @@ use clap::{Parser, Subcommand};
 
 use er1_ecg_cli::api::{clear_blob_cache, Er1Client};
 use er1_ecg_cli::commands::auth::{self, AuthSubcmd};
+use er1_ecg_cli::commands::backfill::{self, BackfillArgs};
 use er1_ecg_cli::commands::blob::{self, BlobArgs, PullArgs};
+use er1_ecg_cli::commands::compact::{self, CompactArgs};
 use er1_ecg_cli::commands::daily::{self, DailyArgs};
 use er1_ecg_cli::commands::day::{self, DayArgs};
 use er1_ecg_cli::commands::night::{self, NightArgs};
@@ -62,6 +64,10 @@ enum Commands {
     Night(NightArgs),
     /// Intraday timeline (1h/30m/5m/1m): HR, p05-p95, RMSSD, DFA a1, LF/HF, and elevated-HR bouts
     Day(DayArgs),
+    /// Compact uncompacted per-record Parquets into daily events / monthly metrics (single source of truth)
+    Compact(CompactArgs),
+    /// Rebuild all L1/L2 materialized Parquet + daily rows cleanly from L0 signal/*.ecgl0
+    Backfill(BackfillArgs),
     /// Manage local R2 parquet blob cache
     Cache {
         #[command(subcommand)]
@@ -113,6 +119,8 @@ fn dispatch(cli: Cli) -> Result<i32> {
                 Commands::Workouts(args) => workouts::run(&client, args, g),
                 Commands::Night(args) => night::run(&client, args, g),
                 Commands::Day(args) => day::run(&client, args, g),
+                Commands::Compact(args) => compact::run(&client, args, g),
+                Commands::Backfill(args) => backfill::run(&client, args, g),
                 Commands::Auth { .. } | Commands::Cache { .. } => unreachable!(),
             }
         }

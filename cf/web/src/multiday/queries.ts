@@ -20,7 +20,7 @@
  */
 import { parquetScan, query } from '../duck';
 import type { Row } from '../duck';
-import { dailyFiles, fetchDailyRows, filesOf, refsOf, sourceMode } from '../api';
+import { dailyFiles, fetchDailyRows, filesCovering, refsOf, sourceMode } from '../api';
 import type { Catalog, DailyApiRow } from '../api';
 import {
   BASE_LONG_NEED,
@@ -430,9 +430,9 @@ export function dayOfMs(t: number): string {
 export async function loadAllHrvWindows(cat: Catalog): Promise<RawHrvWindow[]> {
   if (!hrvAllPromise) {
     hrvAllPromise = (async () => {
-      const refs = (cat.records ?? []).flatMap((r) => refsOf(filesOf(r, 'metrics', 'hrv_5min')));
+      const refs = refsOf(filesCovering(cat, 'metrics', 'hrv_5min'));
       if (!refs.length) return [];
-      const scan = await parquetScan(refs, { hive: false });
+      const scan = await parquetScan(refs, { hive: false, unionByName: true });
       const rows = await query(
         `SELECT CAST(epoch_ms(ts) AS DOUBLE) AS t,
                 CAST(rmssd AS DOUBLE) AS rmssd,
@@ -474,9 +474,9 @@ export async function loadAllHrvWindows(cat: Catalog): Promise<RawHrvWindow[]> {
 export async function loadAllHourly(cat: Catalog): Promise<RawHourly[]> {
   if (!hourlyAllPromise) {
     hourlyAllPromise = (async () => {
-      const refs = (cat.records ?? []).flatMap((r) => refsOf(filesOf(r, 'metrics', 'hourly')));
+      const refs = refsOf(filesCovering(cat, 'metrics', 'hourly'));
       if (!refs.length) return [];
-      const scan = await parquetScan(refs, { hive: false });
+      const scan = await parquetScan(refs, { hive: false, unionByName: true });
       const rows = await query(
         `SELECT CAST(epoch_ms(hour_ts) AS DOUBLE) AS t,
                 CAST(mean_hr AS DOUBLE) AS mean_hr
@@ -547,9 +547,7 @@ export async function loadHourlyGrid(cat: Catalog, weekStart: string): Promise<H
     cells.push({ day, hour: Number(hourStr), hr: median(b.vals), n: b.rows });
   }
   cells.sort((a, b) => (a.day === b.day ? a.hour - b.hour : a.day < b.day ? -1 : 1));
-  const files = (cat.records ?? []).filter(
-    (r) => filesOf(r, 'metrics', 'hourly').length > 0,
-  ).length;
+  const files = filesCovering(cat, 'metrics', 'hourly').length;
   return { cells, files, ms: Math.round(performance.now() - started) };
 }
 
@@ -656,9 +654,7 @@ export async function loadAllDistributions(cat: Catalog, gate: number | null): P
       for (const [key, vals] of byMetric) out[key] = distStat(vals);
       days.set(day, out);
     }
-    const files = (cat.records ?? []).filter(
-      (r) => filesOf(r, 'metrics', 'hrv_5min').length > 0,
-    ).length;
+    const files = filesCovering(cat, 'metrics', 'hrv_5min').length;
     return { days, windows, files, gate, ms: Math.round(performance.now() - started) };
   })().catch((e) => {
     distAllCache = null;

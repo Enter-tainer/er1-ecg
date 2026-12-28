@@ -3,7 +3,9 @@ use clap::Args;
 use crate::output::is_json_output;
 
 pub mod auth;
+pub mod backfill;
 pub mod blob;
+pub mod compact;
 pub mod daily;
 pub mod day;
 pub mod night;

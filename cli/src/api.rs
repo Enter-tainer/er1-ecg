@@ -46,7 +46,107 @@ pub struct RecordRow {
     pub source: String,
     pub published_at: i64,
     #[serde(default)]
+    pub compacted_at: Option<i64>,
+    #[serde(default)]
     pub files: Vec<FileRow>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct CatalogSnapshot {
+    pub records: Vec<RecordRow>,
+    pub files: Vec<FileRow>,
+}
+
+impl CatalogSnapshot {
+    /// Return all files (compacted partitioned files + uncompacted per-record files)
+    /// matching `(layer, tbl)` and overlapping `[start_sec, end_sec)` when provided.
+    pub fn files_covering(
+        &self,
+        layer: &str,
+        tbl: Option<&str>,
+        range_sec: Option<(f64, f64)>,
+    ) -> Vec<FileRow> {
+        let mut out = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+
+        let mut push_if = |f: &FileRow, fallback_rec: Option<&RecordRow>| {
+            if f.layer != layer {
+                return;
+            }
+            match tbl {
+                Some(t) => {
+                    if f.tbl.as_deref() != Some(t) {
+                        return;
+                    }
+                }
+                None if layer == "events" && f.tbl.as_deref().is_some_and(|s| !s.is_empty()) => {
+                    return;
+                }
+                None => {}
+            }
+            if !seen.insert(f.key.clone()) {
+                return;
+            }
+            if let Some((start_sec, end_sec)) = range_sec {
+                if let Some((a, b)) = file_span_sec(f, fallback_rec) {
+                    if !(a < end_sec && b >= start_sec) {
+                        return;
+                    }
+                }
+            }
+            out.push(f.clone());
+        };
+
+        for f in &self.files {
+            push_if(f, None);
+        }
+        for r in &self.records {
+            for f in &r.files {
+                push_if(f, Some(r));
+            }
+        }
+        out
+    }
+}
+
+fn file_span_sec(f: &FileRow, fallback_rec: Option<&RecordRow>) -> Option<(f64, f64)> {
+    let parse_iso = |s: &str| chrono::DateTime::parse_from_rfc3339(s).ok().map(|dt| dt.timestamp_millis() as f64 / 1000.0);
+    if let (Some(a), Some(b)) = (
+        f.t0.as_deref().and_then(parse_iso),
+        f.t_end.as_deref().and_then(parse_iso),
+    ) {
+        return Some((a, b));
+    }
+    if let Some(pos) = f.key.find("/day=") {
+        let part = &f.key[pos + 5..];
+        if part.len() >= 10 {
+            if let Ok(d) = chrono::NaiveDate::parse_from_str(&part[..10], "%Y-%m-%d") {
+                let (a, b) = crate::output::day_bounds_shanghai(d);
+                return Some((a, b));
+            }
+        }
+    }
+    if let Some(pos) = f.key.find("/month=") {
+        let part = &f.key[pos + 7..];
+        if part.len() >= 7 {
+            if let (Ok(y), Ok(m)) = (part[0..4].parse::<i32>(), part[5..7].parse::<u32>()) {
+                if let Some(d0) = chrono::NaiveDate::from_ymd_opt(y, m, 1) {
+                    let (ny, nm) = if m == 12 { (y + 1, 1) } else { (y, m + 1) };
+                    if let Some(d1) = chrono::NaiveDate::from_ymd_opt(ny, nm, 1) {
+                        let (a, _) = crate::output::day_bounds_shanghai(d0);
+                        let (b, _) = crate::output::day_bounds_shanghai(d1);
+                        return Some((a, b));
+                    }
+                }
+            }
+        }
+    }
+    if let Some(rec) = fallback_rec {
+        if let (Some(a), Some(b)) = (parse_iso(&rec.t0), parse_iso(&rec.t_end)) {
+            return Some((a, b));
+        }
+    }
+    None
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -139,6 +239,85 @@ pub struct AgentSqlResponse {
     pub truncated: bool,
     #[serde(default)]
     pub meta: Option<AgentSqlMeta>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PutObjectResponse {
+    pub key: String,
+    pub size: usize,
+    pub etag: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CompactionInputSpec {
+    pub record_id: String,
+    pub key: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub etag: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CompactionOutputSpec {
+    pub layer: String,
+    pub tbl: Option<String>,
+    pub key: String,
+    pub rows: Option<i64>,
+    pub bytes: i64,
+    pub t0: String,
+    pub t_end: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub etag: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CompactionRecordUpdate {
+    pub record_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub events_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metrics_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub n_rr: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub n_nn: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mean_sqi: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct CompactionCommitBody {
+    pub inputs: Vec<CompactionInputSpec>,
+    pub outputs: Vec<CompactionOutputSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub compacted_records: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub record_updates: Vec<CompactionRecordUpdate>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CompactionCommitResponse {
+    pub deleted_files: usize,
+    pub inserted_files: usize,
+    pub compacted_records: usize,
+    #[serde(default)]
+    pub updated_records: usize,
+    pub deleted_r2_objects: usize,
+    #[serde(default)]
+    pub r2_delete_errors: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResetDerivedResponse {
+    pub deleted_files: usize,
+    pub deleted_r2_objects: usize,
+    pub cleared_daily: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpsertDailyResponse {
+    pub days: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -418,20 +597,107 @@ impl Er1Client {
         self.get_json(&format!("/api/records?limit={limit}&offset={offset}"))
     }
 
-    pub fn list_all_records(&self) -> Result<Vec<RecordRow>> {
-        let mut all = Vec::new();
+    pub fn list_catalog_all(&self) -> Result<CatalogSnapshot> {
+        let mut records = Vec::new();
+        let mut shared_files = Vec::new();
         let mut offset = 0usize;
         let limit = 200usize;
         loop {
             let page = self.list_records(limit, offset)?;
+            if offset == 0 {
+                shared_files = page.files;
+            }
             let got = page.records.len();
-            all.extend(page.records);
+            records.extend(page.records);
             offset += got;
-            if got == 0 || all.len() >= page.total {
+            if got == 0 || records.len() >= page.total {
                 break;
             }
         }
-        Ok(all)
+        Ok(CatalogSnapshot {
+            records,
+            files: shared_files,
+        })
+    }
+
+    pub fn list_all_records(&self) -> Result<Vec<RecordRow>> {
+        Ok(self.list_catalog_all()?.records)
+    }
+
+    pub fn put_object(&self, key: &str, bytes: Vec<u8>) -> Result<PutObjectResponse> {
+        let clean = key.trim_start_matches('/');
+        let encoded_path = clean
+            .split('/')
+            .map(|seg| url::form_urlencoded::byte_serialize(seg.as_bytes()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("/");
+        let path = format!("/api/obj/{encoded_path}");
+        let mut extra = HashMap::new();
+        extra.insert(
+            "Content-Type".to_string(),
+            "application/octet-stream".to_string(),
+        );
+        let resp = self.authed_request(
+            "PUT",
+            &path,
+            "application/json",
+            Some(bytes),
+            Some(&extra),
+        )?;
+        self.parse_json_response(&path, resp)
+    }
+
+    pub fn commit_compaction(
+        &self,
+        body: &CompactionCommitBody,
+    ) -> Result<CompactionCommitResponse> {
+        let bytes = serde_json::to_vec(body)
+            .map_err(|e| CliError::Message(format!("Failed to serialize compaction commit: {e}")))?;
+        let mut extra = HashMap::new();
+        extra.insert("Content-Type".to_string(), "application/json".to_string());
+        let resp = self.authed_request(
+            "POST",
+            "/api/compaction/commit",
+            "application/json",
+            Some(bytes),
+            Some(&extra),
+        )?;
+        self.parse_json_response("/api/compaction/commit", resp)
+    }
+
+    pub fn reset_derived(&self, include_daily: bool) -> Result<ResetDerivedResponse> {
+        let payload = serde_json::json!({
+            "confirm": "RESET_DERIVED",
+            "include_daily": include_daily
+        });
+        let bytes = serde_json::to_vec(&payload)
+            .map_err(|e| CliError::Message(format!("Failed to serialize reset request: {e}")))?;
+        let mut extra = HashMap::new();
+        extra.insert("Content-Type".to_string(), "application/json".to_string());
+        let resp = self.authed_request(
+            "POST",
+            "/api/compaction/reset-derived",
+            "application/json",
+            Some(bytes),
+            Some(&extra),
+        )?;
+        self.parse_json_response("/api/compaction/reset-derived", resp)
+    }
+
+    pub fn upsert_daily(&self, rows: &[Value]) -> Result<UpsertDailyResponse> {
+        let payload = serde_json::json!({ "days": rows });
+        let bytes = serde_json::to_vec(&payload)
+            .map_err(|e| CliError::Message(format!("Failed to serialize daily upsert: {e}")))?;
+        let mut extra = HashMap::new();
+        extra.insert("Content-Type".to_string(), "application/json".to_string());
+        let resp = self.authed_request(
+            "POST",
+            "/api/daily",
+            "application/json",
+            Some(bytes),
+            Some(&extra),
+        )?;
+        self.parse_json_response("/api/daily", resp)
     }
 
     pub fn get_record(&self, rid: &str) -> Result<RecordRow> {

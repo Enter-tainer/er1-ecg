@@ -18,6 +18,7 @@
 import { MAX_SQL_BODY_BYTES, runAgentSql } from "./agent_sql"
 import { HttpError, requireAccess, type AccessIdentity, type Env } from "./auth"
 import { commitRecord, deleteRecord, getRecord, listRecords } from "./catalog"
+import { commitCompaction, MAX_COMPACTION_BODY_BYTES, resetDerived } from "./compaction"
 import { listDaily, upsertDaily } from "./daily"
 import { putObject, serveObject } from "./objects"
 import { ingestNights, listNights, MAX_SLEEP_BODY_BYTES } from "./sleep"
@@ -165,6 +166,18 @@ async function route(request: Request, env: Env, url: URL, identity: AccessIdent
       return json({ ok: true, ...(await upsertDaily(env, body)) })
     }
     return methodNotAllowed("GET, POST")
+  }
+
+  // ---- Single-source-of-truth Parquet compaction & derived reset ----
+  if (path === "/api/compaction/commit" || path === "/api/compaction/commit/") {
+    if (method !== "POST") return methodNotAllowed("POST")
+    const body = await readJsonBody(request, MAX_COMPACTION_BODY_BYTES)
+    return json({ ok: true, ...(await commitCompaction(env, body)) })
+  }
+  if (path === "/api/compaction/reset-derived" || path === "/api/compaction/reset-derived/") {
+    if (method !== "POST") return methodNotAllowed("POST")
+    const body = await readJsonBody(request, MAX_COMMIT_BODY_BYTES)
+    return json({ ok: true, ...(await resetDerived(env, body)) })
   }
 
   // ---- 提交 catalog（单事务）----

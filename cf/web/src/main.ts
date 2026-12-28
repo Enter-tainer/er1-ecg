@@ -20,7 +20,9 @@ import {
   loadSleepNights,
   loadWorkouts,
   refsOf,
+  refOf,
   filesOf,
+  filesCovering,
   dailyFiles,
   fetchDailyRows,
   sourceMode,
@@ -485,13 +487,14 @@ async function runProbe(): Promise<boolean> {
       sourceMode() === 'api' ? 'ok' : 'warn',
     );
 
-    // 自检只是抽样证明链路通：挑一条有 hr_1min 的记录和 daily 各读一次。
+    // 自检只是抽样证明链路通：挑一个 hr_1min 对象（优先按月分区或按记录）和 daily 各读一次。
     // 这只是**自检取样**，不是"当前记录"——看板本身不按记录浏览。
-    const rec = cat.records.find((r) => filesOf(r, 'metrics', 'hr_1min').length) ?? cat.records[0]!;
+    const rec = cat.records.find((r) => filesOf(r, 'signal').length) ?? cat.records[0]!;
+    const hr1Files = filesCovering(cat, 'metrics', 'hr_1min');
 
     // parquet 层：用 DuckDB 读（hr_1min 与跨记录 daily）
     const targets: { files: FileRef[] }[] = [
-      { files: filesOf(rec, 'metrics', 'hr_1min') },
+      { files: hr1Files.slice(0, 1) },
       { files: await dailyFiles() },
     ];
     for (const t of targets) {
@@ -597,12 +600,6 @@ function logProbe(r: ProbeResult, totalMs: number): void {
   console.log('[自检] 完整结果：window.__probe');
 }
 
-/** 按 record_id 取记录。注意不能像原来那样用 `currentRecord()`，
- *  否则 `loadHr(otherRid)` 会去读"当前记录"的文件 —— 是对的 rid、错的文件。 */
-function recById(rid: string): RecordRow | undefined {
-  return state.catalog?.records.find((r) => r.record_id === rid);
-}
-
 /** 覆盖某个时刻的记录（可能没有：记录之间有空档）。 */
 function recordAt(ms: number): RecordRow | undefined {
   return (state.catalog?.records ?? []).find((r) => {
@@ -630,16 +627,16 @@ const cachedHr = boundedCache<HrRow[]>(24);
 const cachedHrv = boundedCache<HrvRow[]>(24);
 const cachedHourly = boundedCache<HourlyRow[]>(24);
 
-function loadHr(rid: string): Promise<HrRow[]> {
-  return cachedHr(rid, () => queryHr(rid));
+function fileCacheKey(f: FileRef): string {
+  return `${f.key}@${f.etag ?? f.version ?? ''}`;
 }
 
-async function queryHr(rid: string): Promise<HrRow[]> {
-  const rec = recById(rid);
-  if (!rec) throw new Error(`catalog 里没有 ${rid}`);
-  const files = filesOf(rec, 'metrics', 'hr_1min');
-  if (!files.length) throw new Error(`${rid} 没有 hr_1min 对象`);
-  const scan = await parquetScan(refsOf(files), { hive: false });
+function loadHr(f: FileRef): Promise<HrRow[]> {
+  return cachedHr(fileCacheKey(f), () => queryHrFile(f));
+}
+
+async function queryHrFile(f: FileRef): Promise<HrRow[]> {
+  const scan = await parquetScan([refOf(f)], { hive: false });
   const base = `CAST(epoch_ms(ts) AS DOUBLE) AS t,
             CAST(mean_hr AS DOUBLE) AS mean_hr,
             CAST(min_hr  AS DOUBLE) AS min_hr,
@@ -660,28 +657,23 @@ async function queryHr(rid: string): Promise<HrRow[]> {
     rows = null;
   }
   if (rows === null) rows = await query(`SELECT ${base} FROM ${scan} ORDER BY ts`);
-  const out = rows.map((r) => ({
+  return rows.map((r) => ({
     t: num(r['t']) ?? 0,
     mean_hr: num(r['mean_hr']),
     min_hr: num(r['min_hr']),
     max_hr: num(r['max_hr']),
     p05: num(r['p05']),
     p95: num(r['p95']),
-    record_id: rid,
+    record_id: typeof r['record_id'] === 'string' ? r['record_id'] : f.key,
   }));
-  return out;
 }
 
-function loadHrv(rid: string): Promise<HrvRow[]> {
-  return cachedHrv(rid, () => queryHrv(rid));
+function loadHrv(f: FileRef): Promise<HrvRow[]> {
+  return cachedHrv(fileCacheKey(f), () => queryHrvFile(f));
 }
 
-async function queryHrv(rid: string): Promise<HrvRow[]> {
-  const rec = recById(rid);
-  if (!rec) throw new Error(`catalog 里没有 ${rid}`);
-  const files = filesOf(rec, 'metrics', 'hrv_5min');
-  if (!files.length) throw new Error(`${rid} 没有 hrv_5min 对象`);
-  const scan = await parquetScan(refsOf(files), { hive: false });
+async function queryHrvFile(f: FileRef): Promise<HrvRow[]> {
+  const scan = await parquetScan([refOf(f)], { hive: false });
   const rows = await query(
     `SELECT CAST(epoch_ms(ts) AS DOUBLE) AS t,
             CAST(n_nn AS BIGINT) AS n_nn,
@@ -694,7 +686,7 @@ async function queryHrv(rid: string): Promise<HrvRow[]> {
             CAST(usable AS BOOLEAN) AS usable
      FROM ${scan} ORDER BY ts`,
   );
-  const out = rows.map((r) => ({
+  return rows.map((r) => ({
     t: num(r['t']) ?? 0,
     n_nn: num(r['n_nn']),
     mean_hr: num(r['mean_hr']),
@@ -704,9 +696,8 @@ async function queryHrv(rid: string): Promise<HrvRow[]> {
     dc_ms: num(r['dc_ms']),
     ac_ms: num(r['ac_ms']),
     usable: r['usable'] === true,
-    record_id: rid,
+    record_id: typeof r['record_id'] === 'string' ? r['record_id'] : f.key,
   }));
-  return out;
 }
 
 async function loadDaily(): Promise<DailyRow[]> {
@@ -817,16 +808,12 @@ async function gateFor(day: string): Promise<number> {
   return HR_GATE;
 }
 
-function loadHourly(rid: string): Promise<HourlyRow[]> {
-  return cachedHourly(rid, () => queryHourly(rid));
+function loadHourly(f: FileRef): Promise<HourlyRow[]> {
+  return cachedHourly(fileCacheKey(f), () => queryHourlyFile(f));
 }
 
-async function queryHourly(rid: string): Promise<HourlyRow[]> {
-  const rec = recById(rid);
-  if (!rec) throw new Error(`catalog 里没有 ${rid}`);
-  const files = filesOf(rec, 'metrics', 'hourly');
-  if (!files.length) return [];
-  const scan = await parquetScan(refsOf(files), { hive: false });
+async function queryHourlyFile(f: FileRef): Promise<HourlyRow[]> {
+  const scan = await parquetScan([refOf(f)], { hive: false });
   const rows = await query(
     `SELECT CAST(epoch_ms(hour_ts) AS DOUBLE) AS t,
             CAST(mean_hr AS DOUBLE) AS mean_hr,
@@ -842,7 +829,7 @@ async function queryHourly(rid: string): Promise<HourlyRow[]> {
             CAST(nsvt AS DOUBLE) AS nsvt
      FROM ${scan} ORDER BY hour_ts`,
   );
-  const out = rows.map((r) => ({
+  return rows.map((r) => ({
     t: num(r['t']) ?? 0,
     mean_hr: num(r['mean_hr']),
     min_hr: num(r['min_hr']),
@@ -855,28 +842,25 @@ async function queryHourly(rid: string): Promise<HourlyRow[]> {
     triplets: num(r['triplets']),
     bigeminy_runs: num(r['bigeminy_runs']),
     nsvt: num(r['nsvt']),
-    record_id: rid,
+    record_id: typeof r['record_id'] === 'string' ? r['record_id'] : f.key,
   }));
-  return out;
 }
 
-// ------------------------------------------------- 按「天」取数（跨记录拼接）
+// ------------------------------------------------- 按「天」取数（跨分区/记录拼接）
 
 /**
- * 某一天的全部数据 = 所有覆盖这天的记录的指标行拼起来。
- *
- * 这是"看板以日期为索引、不在界面上暴露记录"的关键：一条记录常常只覆盖某天的
- * 一部分（比如 23:06 才开始），相邻两天各属不同记录，人看的是"这一天"，
- * 所以必须把当天所有记录的行按时间合并，而不是先选记录再看它的某一天。
+ * 某一天的全部数据 = 所有覆盖这天的 metrics 文件（已压缩按月文件 + 未压缩按记录文件）拼起来。
  */
 async function loadMetricWindow<T extends { t: number }>(
   w: TimeWindow,
-  load: (rid: string) => Promise<T[]>,
+  load: (f: FileRef) => Promise<T[]>,
   layer: string,
   optional = false,
 ): Promise<T[]> {
-  const recs = recordsCoveringWindow(w).filter((r) => filesOf(r, 'metrics', layer).length > 0);
-  const settled = await Promise.allSettled(recs.map((r) => load(r.record_id)));
+  const cat = state.catalog;
+  if (!cat) return [];
+  const files = filesCovering(cat, 'metrics', layer, w.startValue, w.endValue);
+  const settled = await Promise.allSettled(files.map((f) => load(f)));
   const failed = settled.find((r) => r.status === 'rejected');
   if (failed && !optional) throw failed.reason;
   return mergeByT(settled.flatMap((r) => r.status === 'fulfilled' ? r.value : [])
@@ -886,7 +870,7 @@ async function loadMetricWindow<T extends { t: number }>(
 // ------------------------------------------------- HR 细粒度（events / RR，按需加载）
 
 /**
- * 某一天的**每一拍**（跨记录合并）。
+ * 某一天的**每一拍**（跨分区/记录合并）。
  *
  * 只在五联图放大到 < 1 h 时才拉（一条记录 events 约 1.9 MB），因为 1 min 表已经是
  * 更差的聚合了。RR 本身是逐拍真实测量，所以从它算出的瞬时 HR / 10 s 桶都是"测出来的"。
@@ -895,25 +879,24 @@ const EVENT_CHUNK_MS = 15 * 60_000;
 const cachedEvents = boundedCache<BeatRow[]>(32);
 
 async function queryEventChunk(startValue: number): Promise<BeatRow[]> {
+  const cat = state.catalog;
+  if (!cat) return [];
   const endValue = startValue + EVENT_CHUNK_MS;
   const a = new Date(startValue).toISOString();
   const b = new Date(endValue).toISOString();
-  const lists = await Promise.all(recordsCoveringWindow({ startValue, endValue }).map(async (rec) => {
-    const files = filesOf(rec, 'events');
-    if (!files.length) return [];
-    const scan = await parquetScan(refsOf(files), { hive: false });
-    const rows = await query(
-      `SELECT CAST(epoch_ms(r_peak_ts) AS DOUBLE) AS t, CAST(rr_ms AS DOUBLE) AS rr
-       FROM ${scan}
-       WHERE r_peak_ts >= TIMESTAMPTZ '${a}' AND r_peak_ts < TIMESTAMPTZ '${b}'
-       ORDER BY r_peak_ts`,
-    );
-    return rows.flatMap((r) => {
-      const t = num(r['t']);
-      return t == null ? [] : [{ t, rr: num(r['rr']) }];
-    });
+  const files = filesCovering(cat, 'events', null, startValue, endValue);
+  if (!files.length) return [];
+  const scan = await parquetScan(refsOf(files), { hive: false, unionByName: true });
+  const rows = await query(
+    `SELECT CAST(epoch_ms(r_peak_ts) AS DOUBLE) AS t, CAST(rr_ms AS DOUBLE) AS rr
+     FROM ${scan}
+     WHERE r_peak_ts >= TIMESTAMPTZ '${a}' AND r_peak_ts < TIMESTAMPTZ '${b}'
+     ORDER BY r_peak_ts`,
+  );
+  return mergeByT(rows.flatMap((r) => {
+    const t = num(r['t']);
+    return t == null ? [] : [{ t, rr: num(r['rr']) }];
   }));
-  return mergeByT(lists.flat());
 }
 
 async function loadEventsWindow(w: TimeWindow): Promise<BeatRow[]> {
@@ -1625,13 +1608,13 @@ async function renderEctopy(day: string): Promise<void> {
   const bIso = new Date(dayB).toISOString();
 
   try {
-    const recs = recordsCoveringWindow({ startValue: dayA, endValue: dayB });
-    const [hourlyRows, eventLists] = await Promise.all([
+    const cat = state.catalog;
+    const evFiles = cat ? filesCovering(cat, 'events', null, dayA, dayB) : [];
+    const [hourlyRows, evRows] = await Promise.all([
       loadMetricWindow({ startValue: dayA, endValue: dayB }, loadHourly, 'hourly', true),
-      Promise.all(recs.map(async (rec) => {
-        const files = filesOf(rec, 'events');
-        if (!files.length) return [] as EctopicEventRow[];
-        const scan = await parquetScan(refsOf(files), { hive: false });
+      (async () => {
+        if (!evFiles.length) return [] as EctopicEventRow[];
+        const scan = await parquetScan(refsOf(evFiles), { hive: false, unionByName: true });
         const rows = await query(
           `SELECT CAST(epoch_ms(r_peak_ts) AS DOUBLE) AS t,
                   ectopic_class,
@@ -1663,11 +1646,11 @@ async function renderEctopy(day: string): Promise<void> {
             prominence_ratio: num(r['prominence_ratio']),
           }];
         });
-      })),
+      })(),
     ]);
     if (seq !== ectopyRequest || day !== state.day) return;
 
-    const merged = eventLists.flat().sort((x, y) => x.t - y.t);
+    const merged = evRows.sort((x, y) => x.t - y.t);
     const deduped: EctopicEventRow[] = [];
     for (const ev of merged) {
       const prev = deduped.at(-1);
@@ -1865,14 +1848,18 @@ async function loadWave(at?: number): Promise<void> {
     const { t, adc, valid, start } = l0Window(mod, l0, centerMs, sec);
     status.textContent = `解码窗口 #${start.toLocaleString()} · ${adc.length} 点…`;
 
-    // R 峰与疑似早搏标记（events 层仍是 parquet，QueryDuckDB）
+    // R 峰与疑似早搏标记（events 层支持按日分区与未压缩文件）
     let peaks: number[] = [];
     let ectopics: { t: number; cls: 'PVC_like' | 'PAC_like' }[] = [];
-    const evFiles = filesOf(rec, 'events');
+    const winStart = t[0] ?? t0;
+    const winEnd = (t[t.length - 1] ?? t1) + 1000 / l0.hdr.fsHz;
+    const evFiles = state.catalog
+      ? filesCovering(state.catalog, 'events', null, winStart, winEnd)
+      : filesOf(rec, 'events');
     if (evFiles.length) {
-      const a = new Date(t[0] ?? t0).toISOString();
-      const b = new Date((t[t.length - 1] ?? t1) + 1000 / l0.hdr.fsHz).toISOString();
-      const escan = await parquetScan(refsOf(evFiles), { hive: false });
+      const a = new Date(winStart).toISOString();
+      const b = new Date(winEnd).toISOString();
+      const escan = await parquetScan(refsOf(evFiles), { hive: false, unionByName: true });
       const ev = await query(
         `SELECT CAST(epoch_ms(r_peak_ts) AS DOUBLE) AS t, ectopic_class FROM ${escan}
          WHERE r_peak_ts >= TIMESTAMPTZ '${a}' AND r_peak_ts < TIMESTAMPTZ '${b}' ORDER BY r_peak_ts`,

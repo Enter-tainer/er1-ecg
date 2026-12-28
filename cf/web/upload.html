@@ -45,6 +45,20 @@
 
       <section class="card">
         <div class="card-head">
+          <h2>数据湖整理（Compaction）</h2>
+          <div class="controls">
+            <button class="btn ghost" id="compact-refresh">刷新状态</button>
+            <button class="btn" id="compact-run">整理未压缩记录</button>
+          </div>
+        </div>
+        <div id="compact-status" class="probe-body">检查中…</div>
+        <div class="hint" style="margin-top: 6px">
+          将未压缩的按记录小 Parquet 合并为单事实源分区（<code>events</code> 按日，<code>hr_1min/hrv_5min/hourly</code> 按月），并原子删除旧小文件；L0 原始波形（<code>signal</code>）保持不变。
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
           <h2>任务</h2>
           <div class="controls">
             <button class="btn ghost" id="clear-done">清空已完成</button>

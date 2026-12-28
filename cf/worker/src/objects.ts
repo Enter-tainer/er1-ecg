@@ -71,6 +71,8 @@ const MAX_KEY_LEN = 1024
 const SIGNAL_PATH_RE = /^data\/signal\/record_id=([A-Za-z0-9_.-]+)\/data\.ecgl0$/
 const EVENTS_PATH_RE = /^data\/events\/record_id=([A-Za-z0-9_.-]+)\/data\.parquet$/
 const METRIC_PATH_RE = /^data\/metrics\/([a-z0-9_]+)\/record_id=([A-Za-z0-9_.-]+)\/data\.parquet$/
+const EVENTS_COMPACT_RE = /^data\/events\/day=(\d{4}-\d{2}-\d{2})\/gen=([A-Za-z0-9_-]{4,64})\.parquet$/
+const METRIC_COMPACT_RE = /^data\/metrics\/(hr_1min|hrv_5min|hourly)\/month=(\d{4}-\d{2})\/gen=([A-Za-z0-9_-]{4,64})\.parquet$/
 /** 跨记录日表：唯一没有 hive 分区的对象（lead 2026-10-29 修正，`record_id=*` 不是合法键段） */
 const DAILY_PATH = "data/metrics/daily/data.parquet"
 
@@ -100,8 +102,30 @@ export interface KeyInfo {
   layer: "signal" | "events" | "metrics"
   /** metrics 表名；signal/events 为 null */
   tbl: string | null
-  /** 记录 id；跨记录共享对象（daily）为 null */
+  /** 记录 id；跨记录共享对象（daily / compacted）为 null */
   rid: string | null
+  /** compaction 分区键：events 为 YYYY-MM-DD，metrics 为 YYYY-MM；非 compaction 对象为 null */
+  partition: string | null
+  /** compaction 不可变代次；非 compaction 对象为 null */
+  gen: string | null
+}
+
+function isValidIsoDay(day: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day)
+  if (!m) return false
+  const y = Number(m[1])
+  const mo = Number(m[2])
+  const d = Number(m[3])
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return false
+  const dt = new Date(Date.UTC(y, mo - 1, d))
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d
+}
+
+function isValidIsoMonth(month: string): boolean {
+  const m = /^(\d{4})-(\d{2})$/.exec(month)
+  if (!m) return false
+  const mo = Number(m[2])
+  return mo >= 1 && mo <= 12
 }
 
 /** 是否是 `assets/` 下的静态大文件（不进 catalog） */
@@ -118,13 +142,27 @@ export function contentTypeFor(key: string): string {
 
 /** 解析数据湖对象键；不是本湖的键返回 null */
 export function parseObjectKey(key: string): KeyInfo | null {
-  if (key === DAILY_PATH) return { layer: "metrics", tbl: "daily", rid: null }
+  if (key === DAILY_PATH) return { layer: "metrics", tbl: "daily", rid: null, partition: null, gen: null }
   const sig = SIGNAL_PATH_RE.exec(key)
-  if (sig) return { layer: "signal", tbl: null, rid: sig[1] as string }
+  if (sig) return { layer: "signal", tbl: null, rid: sig[1] as string, partition: null, gen: null }
   const ev = EVENTS_PATH_RE.exec(key)
-  if (ev) return { layer: "events", tbl: null, rid: ev[1] as string }
+  if (ev) return { layer: "events", tbl: null, rid: ev[1] as string, partition: null, gen: null }
   const met = METRIC_PATH_RE.exec(key)
-  if (met) return { layer: "metrics", tbl: met[1] as string, rid: met[2] as string }
+  if (met) return { layer: "metrics", tbl: met[1] as string, rid: met[2] as string, partition: null, gen: null }
+  const evc = EVENTS_COMPACT_RE.exec(key)
+  if (evc && isValidIsoDay(evc[1] as string)) {
+    return { layer: "events", tbl: null, rid: null, partition: evc[1] as string, gen: evc[2] as string }
+  }
+  const metc = METRIC_COMPACT_RE.exec(key)
+  if (metc && isValidIsoMonth(metc[2] as string)) {
+    return {
+      layer: "metrics",
+      tbl: metc[1] as string,
+      rid: null,
+      partition: metc[2] as string,
+      gen: metc[3] as string,
+    }
+  }
   return null
 }
 

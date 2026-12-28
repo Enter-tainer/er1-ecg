@@ -23,6 +23,7 @@
 import './style.css';
 import { commitRecord, loadCatalog, putObject, sourceMode } from './api';
 import type { CommitBody, CommitFile } from './api';
+import { inspectCompactionStatus, runBrowserCompaction } from './compaction';
 import { refreshDailyForRecords } from './daily/auto';
 import type { DailyWasm } from './daily/auto';
 import { loadEcgModule } from './wasm';
@@ -693,11 +694,75 @@ async function boot(): Promise<void> {
     renderJobs();
   });
 
+  setupCompactionUi(api.ok);
   renderJobs();
 
   if (new URLSearchParams(location.search).get('rebuild_daily') === '1' && !mock && api.ok) {
     void rebuildAllDaily().catch((e) => setStatus(`daily 重算失败：${(e as Error).message}`));
   }
+}
+
+function setupCompactionUi(apiOk: boolean): void {
+  const box = $('#compact-status');
+  const btnRun = $<HTMLButtonElement>('#compact-run');
+  const btnRefresh = $<HTMLButtonElement>('#compact-refresh');
+  if (!apiOk) {
+    box.textContent = '未连接 Worker API，暂不可整理';
+    btnRun.disabled = true;
+    btnRefresh.disabled = true;
+    return;
+  }
+
+  let busy = false;
+  const refreshStatus = async () => {
+    if (busy) return;
+    box.textContent = '读取目录状态…';
+    try {
+      const cat = await loadCatalog({ limit: 500, refresh: true });
+      const st = inspectCompactionStatus(cat);
+      const pendingFiles = st.uncompactedEventsFiles + st.uncompactedMetricsFiles;
+      box.innerHTML =
+        `记录总数 <b>${st.totalRecords}</b> · 待整理记录 <b>${st.uncompactedRecords}</b>（待合并小文件：events ${st.uncompactedEventsFiles}、metrics ${st.uncompactedMetricsFiles}）<br>` +
+        `已整理分区：events 日文件 <b>${st.compactedDayFiles}</b> · metrics 月文件 <b>${st.compactedMonthFiles}</b>`;
+      btnRun.disabled = pendingFiles === 0 && st.uncompactedRecords === 0;
+    } catch (e) {
+      box.textContent = `状态读取失败：${(e as Error).message}`;
+    }
+  };
+
+  btnRefresh.addEventListener('click', () => void refreshStatus());
+  btnRun.addEventListener('click', () => {
+    if (busy) return;
+    busy = true;
+    btnRun.disabled = true;
+    btnRefresh.disabled = true;
+    const logs: string[] = [];
+    const pushLog = (msg: string) => {
+      logs.push(msg);
+      box.innerHTML = logs.slice(-8).map((l) => escapeHtml(l)).join('<br>');
+      setStatus(msg);
+    };
+    void runBrowserCompaction({
+      minAgeHours: 0,
+      dryRun,
+      onProgress: pushLog,
+    })
+      .then((res) => {
+        pushLog(
+          `${dryRun ? '[演练] ' : ''}整理完成：提交 ${res.commits} 批，消费 ${res.consumedFiles} → 写入 ${res.writtenFiles}，标记记录 ${res.compactedRecords} 条，删除旧 R2 ${res.deletedR2Objects} 个`,
+        );
+      })
+      .catch((e) => {
+        pushLog(`整理失败：${(e as Error).message}`);
+      })
+      .finally(() => {
+        busy = false;
+        btnRefresh.disabled = false;
+        void refreshStatus();
+      });
+  });
+
+  void refreshStatus();
 }
 
 async function bootEnvOnly(): Promise<void> {

@@ -10,7 +10,7 @@
  *
  * 这里不做任何指标计算，只做取数/搬运；失败由上传页降级成 warning。
  */
-import { filesOf, loadCatalog, refsOf, upsertDaily } from '../api';
+import { filesCovering, loadCatalog, refsOf, upsertDaily } from '../api';
 import type { Catalog, DailyUpsertRow, RecordRow } from '../api';
 import { parquetScan, query } from '../duck';
 import type { Row } from '../duck';
@@ -80,7 +80,7 @@ function str(v: unknown): string {
   return v == null ? '' : String(v);
 }
 
-async function loadEvents(records: RecordRow[]): Promise<{
+async function loadEvents(cat: Catalog, records: RecordRow[]): Promise<{
   rids: string[];
   tMs: Float64Array;
   rrMs: Float64Array;
@@ -90,7 +90,11 @@ async function loadEvents(records: RecordRow[]): Promise<{
   missed: Uint8Array;
   recordIdx: Uint16Array;
 }> {
-  const refs = records.flatMap((r) => refsOf(filesOf(r, 'events')));
+  const startMs = Math.min(...records.map((r) => Date.parse(r.t0)).filter(Number.isFinite));
+  const endMs = Math.max(...records.map((r) => Date.parse(r.t_end)).filter(Number.isFinite));
+  const refs = Number.isFinite(startMs) && Number.isFinite(endMs)
+    ? refsOf(filesCovering(cat, 'events', null, startMs, endMs))
+    : [];
   if (!refs.length) {
     return {
       rids: [],
@@ -103,7 +107,10 @@ async function loadEvents(records: RecordRow[]): Promise<{
       recordIdx: new Uint16Array(),
     };
   }
-  const scan = await parquetScan(refs, { hive: true });
+  const scan = await parquetScan(refs, { hive: true, unionByName: true });
+  const ridSet = new Set(records.map((r) => r.record_id));
+  const aIso = new Date(startMs).toISOString();
+  const bIso = new Date(endMs + 1000).toISOString();
   const rows = await query(
     `SELECT record_id,
             CAST(epoch_ms(r_peak_ts) AS DOUBLE) AS t,
@@ -113,18 +120,23 @@ async function loadEvents(records: RecordRow[]): Promise<{
             ectopic_class,
             CAST(missed_beat_suspect AS BOOLEAN) AS miss
      FROM ${scan}
+     WHERE r_peak_ts >= TIMESTAMPTZ '${aIso}' AND r_peak_ts <= TIMESTAMPTZ '${bIso}'
      ORDER BY r_peak_ts`,
   );
+  const filtered = rows.filter((row) => {
+    const rid = str(row['record_id']);
+    return !rid || ridSet.has(rid);
+  });
   const rids: string[] = [];
   const ridIdx = new Map<string, number>();
-  const tMs = new Float64Array(rows.length);
-  const rrMs = new Float64Array(rows.length);
-  const isNn = new Uint8Array(rows.length);
-  const quality = new Float32Array(rows.length);
-  const ectopic = new Uint8Array(rows.length);
-  const missed = new Uint8Array(rows.length);
-  const recordIdx = new Uint16Array(rows.length);
-  rows.forEach((row: Row, i: number) => {
+  const tMs = new Float64Array(filtered.length);
+  const rrMs = new Float64Array(filtered.length);
+  const isNn = new Uint8Array(filtered.length);
+  const quality = new Float32Array(filtered.length);
+  const ectopic = new Uint8Array(filtered.length);
+  const missed = new Uint8Array(filtered.length);
+  const recordIdx = new Uint16Array(filtered.length);
+  filtered.forEach((row: Row, i: number) => {
     const rid = str(row['record_id']);
     let ri = ridIdx.get(rid);
     if (ri == null) {
@@ -144,7 +156,7 @@ async function loadEvents(records: RecordRow[]): Promise<{
   return { rids, tMs, rrMs, isNn, quality, ectopic, missed, recordIdx };
 }
 
-async function loadHourly(records: RecordRow[]): Promise<{
+async function loadHourly(cat: Catalog, records: RecordRow[]): Promise<{
   tMs: Float64Array;
   rsp: Float32Array;
   pause2: Int32Array;
@@ -152,7 +164,11 @@ async function loadHourly(records: RecordRow[]): Promise<{
   ectopic: Int32Array;
   tachy: Float32Array;
 }> {
-  const refs = records.flatMap((r) => refsOf(filesOf(r, 'metrics', 'hourly')));
+  const startMs = Math.min(...records.map((r) => Date.parse(r.t0)).filter(Number.isFinite));
+  const endMs = Math.max(...records.map((r) => Date.parse(r.t_end)).filter(Number.isFinite));
+  const refs = Number.isFinite(startMs) && Number.isFinite(endMs)
+    ? refsOf(filesCovering(cat, 'metrics', 'hourly', startMs, endMs))
+    : [];
   if (!refs.length) {
     return {
       tMs: new Float64Array(),
@@ -163,7 +179,9 @@ async function loadHourly(records: RecordRow[]): Promise<{
       tachy: new Float32Array(),
     };
   }
-  const scan = await parquetScan(refs, { hive: true });
+  const scan = await parquetScan(refs, { hive: true, unionByName: true });
+  const aIso = new Date(startMs - 3600_000).toISOString();
+  const bIso = new Date(endMs + 3600_000).toISOString();
   const rows = await query(
     `SELECT CAST(epoch_ms(hour_ts) AS DOUBLE) AS t,
             CAST(rsp_bpm AS DOUBLE) AS rsp,
@@ -171,7 +189,8 @@ async function loadHourly(records: RecordRow[]): Promise<{
             CAST(pause_count_gt3s AS INTEGER) AS pause3,
             CAST(ectopic_count AS INTEGER) AS ectopic,
             CAST(tachycardia_burden_pct AS DOUBLE) AS tachy
-     FROM ${scan}`,
+     FROM ${scan}
+     WHERE hour_ts >= TIMESTAMPTZ '${aIso}' AND hour_ts <= TIMESTAMPTZ '${bIso}'`,
   );
   const tMs = new Float64Array(rows.length);
   const rsp = new Float32Array(rows.length);
@@ -191,9 +210,9 @@ async function loadHourly(records: RecordRow[]): Promise<{
 }
 
 async function loadHr1(cat: Catalog): Promise<{ tMs: Float64Array; hr: Float32Array }> {
-  const refs = (cat.records ?? []).flatMap((r) => refsOf(filesOf(r, 'metrics', 'hr_1min')));
+  const refs = refsOf(filesCovering(cat, 'metrics', 'hr_1min'));
   if (!refs.length) return { tMs: new Float64Array(), hr: new Float32Array() };
-  const scan = await parquetScan(refs, { hive: true });
+  const scan = await parquetScan(refs, { hive: true, unionByName: true });
   const rows = await query(
     `SELECT CAST(epoch_ms(ts) AS DOUBLE) AS t, CAST(mean_hr AS DOUBLE) AS hr FROM ${scan}`,
   );
@@ -227,9 +246,9 @@ export async function refreshDailyForRecords(mod: DailyWasm, records: RecordRow[
     const end = start + DAY_MS;
     const dayRecords = (cat.records ?? []).filter((r) => overlaps(r, start, end));
     if (!dayRecords.length) continue;
-    const ev = await loadEvents(dayRecords);
+    const ev = await loadEvents(cat, dayRecords);
     if (!ev.tMs.length) continue;
-    const hourly = await loadHourly(dayRecords);
+    const hourly = await loadHourly(cat, dayRecords);
     const json = mod.computeDailyJson(
       day,
       ev.rids.join('|'),

@@ -137,33 +137,27 @@ pub fn run(client: &Er1Client, args: &DayArgs, global: &GlobalOpts) -> Result<i3
     let daily_resp = client.list_daily(Some(&day_s), Some(&day_s), true)?;
     let daily_row = daily_resp.rows.into_iter().next();
 
-    let records = client.list_all_records()?;
-    let matched = records_overlapping(&records, day_start, day_end);
+    let catalog = client.list_catalog_all()?;
+    let matched = records_overlapping(&catalog.records, day_start, day_end);
     let matched_ids: Vec<String> = matched.iter().map(|r| r.record_id.clone()).collect();
 
     let mut hr1: Vec<Hr1Min> = Vec::new();
     let mut hrv5: Vec<Hrv5Min> = Vec::new();
     let mut hourly: Vec<HourlyRow> = Vec::new();
-    for rec in matched {
-        for f in &rec.files {
-            if f.layer != "metrics" {
-                continue;
-            }
-            match f.tbl.as_deref() {
-                Some("hr_1min") => {
-                    let b = client.fetch_blob(&f.key, f.etag.as_deref(), global.no_cache)?;
-                    hr1.extend(read_hr_1min(b)?);
-                }
-                Some("hrv_5min") if !matches!(args.freq, DayFreq::M1) => {
-                    let b = client.fetch_blob(&f.key, f.etag.as_deref(), global.no_cache)?;
-                    hrv5.extend(read_hrv_5min(b)?);
-                }
-                Some("hourly") if matches!(args.freq, DayFreq::H1) => {
-                    let b = client.fetch_blob(&f.key, f.etag.as_deref(), global.no_cache)?;
-                    hourly.extend(read_hourly(b)?);
-                }
-                _ => {}
-            }
+    for f in catalog.files_covering("metrics", Some("hr_1min"), Some((day_start, day_end))) {
+        let b = client.fetch_blob(&f.key, f.etag.as_deref(), global.no_cache)?;
+        hr1.extend(read_hr_1min(b)?);
+    }
+    if !matches!(args.freq, DayFreq::M1) {
+        for f in catalog.files_covering("metrics", Some("hrv_5min"), Some((day_start, day_end))) {
+            let b = client.fetch_blob(&f.key, f.etag.as_deref(), global.no_cache)?;
+            hrv5.extend(read_hrv_5min(b)?);
+        }
+    }
+    if matches!(args.freq, DayFreq::H1) {
+        for f in catalog.files_covering("metrics", Some("hourly"), Some((day_start, day_end))) {
+            let b = client.fetch_blob(&f.key, f.etag.as_deref(), global.no_cache)?;
+            hourly.extend(read_hourly(b)?);
         }
     }
 

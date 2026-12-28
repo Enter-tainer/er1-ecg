@@ -3,7 +3,7 @@ use clap::Args;
 use serde::Serialize;
 
 use crate::analysis::{
-    analyze_workout_hr, deduplicate_workouts, records_overlapping, workout_label,
+    analyze_workout_hr, deduplicate_workouts, workout_label,
     WorkoutHrAnalysis,
 };
 use crate::api::{Er1Client, WorkoutRow};
@@ -87,21 +87,14 @@ pub fn run(client: &Er1Client, args: &WorkoutsArgs, global: &GlobalOpts) -> Resu
     let to_s = to_date.format("%Y-%m-%d").to_string();
 
     if do_analyze {
-        let records = client.list_all_records()?;
+        let catalog = client.list_catalog_all()?;
         let mut hr1_all: Vec<Hr1Min> = Vec::new();
         if !list.is_empty() {
             let min_ts = list.first().unwrap().start_ts;
             let max_ts = list.last().unwrap().end_ts + 9000.0;
-            let matched_recs = records_overlapping(&records, min_ts, max_ts);
-            for rec in matched_recs {
-                if let Some(f) = rec
-                    .files
-                    .iter()
-                    .find(|f| f.layer == "metrics" && f.tbl.as_deref() == Some("hr_1min"))
-                {
-                    let bytes = client.fetch_blob(&f.key, f.etag.as_deref(), global.no_cache)?;
-                    hr1_all.extend(read_hr_1min(bytes)?);
-                }
+            for f in catalog.files_covering("metrics", Some("hr_1min"), Some((min_ts, max_ts))) {
+                let bytes = client.fetch_blob(&f.key, f.etag.as_deref(), global.no_cache)?;
+                hr1_all.extend(read_hr_1min(bytes)?);
             }
             hr1_all.sort_by(|a, b| a.ts_sec.total_cmp(&b.ts_sec));
         }

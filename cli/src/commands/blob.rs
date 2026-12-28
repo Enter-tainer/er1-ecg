@@ -109,38 +109,57 @@ pub fn run_pull(client: &Er1Client, args: &PullArgs, global: &GlobalOpts) -> Res
         .filter(|s| !s.is_empty())
         .collect();
 
-    let records = client.list_all_records()?;
-    let matched = records_overlapping(&records, t0, t1);
+    let catalog = client.list_catalog_all()?;
+    let matched = records_overlapping(&catalog.records, t0, t1);
     let mut pulled = Vec::new();
+    let mut seen_keys = std::collections::HashSet::new();
     let mut total_bytes = 0usize;
 
+    let mut pull_file = |rid: String, f: &crate::api::FileRow| -> Result<()> {
+        let hit = wanted.iter().any(|w| {
+            w == "all"
+                || (f.layer == "signal" && w == "signal")
+                || (f.layer == "events" && w == "events")
+                || f.tbl.as_deref().is_some_and(|t| t.eq_ignore_ascii_case(w))
+        });
+        if !hit || !seen_keys.insert(f.key.clone()) {
+            return Ok(());
+        }
+        let bytes = client.fetch_blob(&f.key, f.etag.as_deref(), global.no_cache)?;
+        let rel = f.key.trim_start_matches('/');
+        let dest = args.out.join(rel);
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&dest, &bytes)?;
+        total_bytes += bytes.len();
+        pulled.push(PulledFile {
+            record_id: rid,
+            layer: f.layer.clone(),
+            tbl: f.tbl.clone(),
+            key: f.key.clone(),
+            path: dest.to_string_lossy().into_owned(),
+            bytes: bytes.len(),
+        });
+        Ok(())
+    };
+
+    // Pull compacted partitioned files covering [t0, t1)
+    for (layer, tbl) in [
+        ("events", None),
+        ("metrics", Some("hr_1min")),
+        ("metrics", Some("hrv_5min")),
+        ("metrics", Some("hourly")),
+    ] {
+        for f in catalog.files_covering(layer, tbl, Some((t0, t1))) {
+            let rid = f.record_id.clone();
+            pull_file(rid, &f)?;
+        }
+    }
+    // Pull per-record files (signal, record_summary, and any uncompacted files)
     for rec in &matched {
         for f in &rec.files {
-            let hit = wanted.iter().any(|w| {
-                w == "all"
-                    || (f.layer == "signal" && w == "signal")
-                    || (f.layer == "events" && w == "events")
-                    || f.tbl.as_deref().is_some_and(|t| t.eq_ignore_ascii_case(w))
-            });
-            if !hit {
-                continue;
-            }
-            let bytes = client.fetch_blob(&f.key, f.etag.as_deref(), global.no_cache)?;
-            let rel = f.key.trim_start_matches('/');
-            let dest = args.out.join(rel);
-            if let Some(parent) = dest.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            fs::write(&dest, &bytes)?;
-            total_bytes += bytes.len();
-            pulled.push(PulledFile {
-                record_id: rec.record_id.clone(),
-                layer: f.layer.clone(),
-                tbl: f.tbl.clone(),
-                key: f.key.clone(),
-                path: dest.to_string_lossy().into_owned(),
-                bytes: bytes.len(),
-            });
+            pull_file(rec.record_id.clone(), f)?;
         }
     }
 

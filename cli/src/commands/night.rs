@@ -106,34 +106,24 @@ pub fn run(client: &Er1Client, args: &NightArgs, global: &GlobalOpts) -> Result<
         }
     }
 
-    let records = client.list_all_records()?;
-    let matched = records_overlapping(&records, win_start, win_end);
+    let catalog = client.list_catalog_all()?;
+    let matched = records_overlapping(&catalog.records, win_start, win_end);
     let matched_ids: Vec<String> = matched.iter().map(|r| r.record_id.clone()).collect();
 
     let mut hr1: Vec<Hr1Min> = Vec::new();
     let mut hrv5: Vec<Hrv5Min> = Vec::new();
     let mut hourly: Vec<HourlyRow> = Vec::new();
-    for rec in matched {
-        for f in &rec.files {
-            if f.layer != "metrics" {
-                continue;
-            }
-            match f.tbl.as_deref() {
-                Some("hr_1min") => {
-                    let b = client.fetch_blob(&f.key, f.etag.as_deref(), global.no_cache)?;
-                    hr1.extend(read_hr_1min(b)?);
-                }
-                Some("hrv_5min") => {
-                    let b = client.fetch_blob(&f.key, f.etag.as_deref(), global.no_cache)?;
-                    hrv5.extend(read_hrv_5min(b)?);
-                }
-                Some("hourly") => {
-                    let b = client.fetch_blob(&f.key, f.etag.as_deref(), global.no_cache)?;
-                    hourly.extend(read_hourly(b)?);
-                }
-                _ => {}
-            }
-        }
+    for f in catalog.files_covering("metrics", Some("hr_1min"), Some((win_start, win_end))) {
+        let b = client.fetch_blob(&f.key, f.etag.as_deref(), global.no_cache)?;
+        hr1.extend(read_hr_1min(b)?);
+    }
+    for f in catalog.files_covering("metrics", Some("hrv_5min"), Some((win_start, win_end))) {
+        let b = client.fetch_blob(&f.key, f.etag.as_deref(), global.no_cache)?;
+        hrv5.extend(read_hrv_5min(b)?);
+    }
+    for f in catalog.files_covering("metrics", Some("hourly"), Some((win_start - 3600.0, win_end))) {
+        let b = client.fetch_blob(&f.key, f.etag.as_deref(), global.no_cache)?;
+        hourly.extend(read_hourly(b)?);
     }
 
     hr1.retain(|r| r.ts_sec >= win_start && r.ts_sec <= win_end);

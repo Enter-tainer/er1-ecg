@@ -105,6 +105,12 @@ er1 night
 er1 day --freq 30m
 er1 workouts --days 14 --analyze
 er1 pull --days 7 --tables hr_1min,hrv_5min,hourly -o .er1-lake
+
+# Single-source-of-truth compaction (daily events + monthly metrics) & L0 backfill:
+er1 compact --status
+er1 compact                # merges uncompacted Parquets and deletes old fragments
+er1 backfill --dry-run     # preview full L0 (signal/*.ecgl0) -> L1/L2 + daily rebuild
+er1 backfill --yes         # reset derived views and rebuild cleanly from L0
 ```
 
 Credentials are saved in your OS application data directory (`0600` on Unix):

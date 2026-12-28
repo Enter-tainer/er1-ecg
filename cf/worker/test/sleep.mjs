@@ -251,7 +251,7 @@ async function main() {
                 .length,
             7,
         )
-        equal("records 仍是 15 列（睡眠没有动它）", sqlite.prepare("PRAGMA table_info(records)").all().length, 15)
+        equal("records 仍是 16 列（含 compacted_at）", sqlite.prepare("PRAGMA table_info(records)").all().length, 16)
         equal("files 仍是 10 列", sqlite.prepare("PRAGMA table_info(files)").all().length, 10)
     }
 

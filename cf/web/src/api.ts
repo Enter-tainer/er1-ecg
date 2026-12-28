@@ -62,6 +62,7 @@ export interface RecordRow {
   metrics_version?: string | null;
   source?: string;
   published_at?: number;
+  compacted_at?: number | null;
   /** 明细接口才带；列表接口可能没有 */
   files?: FileRef[];
 }
@@ -279,7 +280,7 @@ async function getJson<T>(url: string): Promise<T> {
 export async function loadCatalog(opts: { limit?: number; refresh?: boolean } = {}): Promise<Catalog> {
   if (opts.refresh) workoutLoader.clear();
   if (catalogCache && !opts.refresh) return catalogCache;
-  const limit = opts.limit ?? 100;
+  const limit = opts.limit ?? 500;
   const want = sourceMode();
 
   if (want !== 'local') {
@@ -319,6 +320,71 @@ export async function getRecord(rid: string): Promise<RecordRow> {
 export function filesOf(rec: RecordRow, layer: string, tbl?: string): FileRef[] {
   const all = rec.files ?? [];
   return all.filter((f) => f.layer === layer && (tbl == null || f.tbl === tbl));
+}
+
+const COMPACT_DAY_RE = /\/day=(\d{4}-\d{2}-\d{2})\//;
+const COMPACT_MONTH_RE = /\/month=(\d{4}-\d{2})\//;
+
+function fileSpanMs(f: FileRef, fallbackRec?: RecordRow): [number, number] | null {
+  const a = f.t0 ? Date.parse(f.t0) : Number.NaN;
+  const b = f.t_end ? Date.parse(f.t_end) : Number.NaN;
+  if (Number.isFinite(a) && Number.isFinite(b)) return [a, b];
+
+  const dm = COMPACT_DAY_RE.exec(f.key);
+  if (dm) {
+    const start = Date.parse(`${dm[1]}T00:00:00+08:00`);
+    if (Number.isFinite(start)) return [start, start + 86_400_000];
+  }
+  const mm = COMPACT_MONTH_RE.exec(f.key);
+  if (mm) {
+    const [y, mo] = mm[1]!.split('-').map(Number) as [number, number];
+    const start = Date.UTC(y, mo - 1, 1) - 8 * 3600_000;
+    const end = Date.UTC(y, mo, 1) - 8 * 3600_000;
+    return [start, end];
+  }
+  if (fallbackRec) {
+    const ra = Date.parse(fallbackRec.t0);
+    const rb = Date.parse(fallbackRec.t_end);
+    if (Number.isFinite(ra) && Number.isFinite(rb)) return [ra, rb];
+  }
+  return null;
+}
+
+/**
+ * 统一查覆盖 `[startMs, endMs)` 的所有派生文件（同时包含已压缩 `cat.files` 的 day=/month=
+ * 分区文件，以及尚未压缩的 `cat.records[].files` 暂存文件）。
+ */
+export function filesCovering(
+  cat: Catalog,
+  layer: 'events' | 'metrics',
+  tbl: string | null = null,
+  startMs?: number,
+  endMs?: number,
+): FileRef[] {
+  const wantSpan = startMs != null && endMs != null && Number.isFinite(startMs) && Number.isFinite(endMs);
+  const out: FileRef[] = [];
+  const seen = new Set<string>();
+  const maybeAdd = (f: FileRef, rec?: RecordRow) => {
+    if (f.layer !== layer) return;
+    if (tbl !== null) {
+      if (f.tbl !== tbl) return;
+    } else if (layer === 'events' && f.tbl != null && f.tbl !== '') {
+      return;
+    }
+    if (seen.has(f.key)) return;
+    if (wantSpan) {
+      const span = fileSpanMs(f, rec);
+      if (span && !(span[0] < endMs! && span[1] >= startMs!)) return;
+    }
+    seen.add(f.key);
+    out.push(f);
+  };
+
+  for (const f of cat.files ?? []) maybeAdd(f);
+  for (const r of cat.records ?? []) {
+    for (const f of r.files ?? []) maybeAdd(f, r);
+  }
+  return out;
 }
 
 /** 跨记录共享的 daily 对象。 */
@@ -529,6 +595,53 @@ export async function commitRecord(rid: string, body: CommitBody): Promise<void>
     throw new Error(`commit ${rid} → HTTP ${res.status} ${text.slice(0, 300)}`);
   }
   catalogCache = null;
+}
+
+export interface CompactionCommitInput {
+  record_id: string;
+  key: string;
+  etag?: string | null;
+}
+
+export interface CompactionCommitOutput {
+  layer: 'events' | 'metrics';
+  tbl: string | null;
+  key: string;
+  rows: number | null;
+  bytes: number;
+  t0: string;
+  t_end: string;
+  version?: string | null;
+  etag?: string | null;
+}
+
+export interface CompactionCommitBody {
+  inputs: CompactionCommitInput[];
+  outputs: CompactionCommitOutput[];
+  compacted_records?: string[];
+}
+
+export interface CompactionCommitResult {
+  deleted_files: number;
+  inserted_files: number;
+  compacted_records: number;
+  deleted_r2_objects: number;
+  r2_delete_errors: number;
+}
+
+export async function commitCompaction(body: CompactionCommitBody): Promise<CompactionCommitResult> {
+  const res = await fetch('/api/compaction/commit', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(`POST /api/compaction/commit → HTTP ${res.status} ${text.slice(0, 300)}`);
+  }
+  catalogCache = null;
+  return (await res.json()) as CompactionCommitResult;
 }
 
 export async function deleteRecord(rid: string): Promise<void> {

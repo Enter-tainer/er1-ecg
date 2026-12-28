@@ -39,6 +39,7 @@ export interface RecordRow {
   metrics_version: string | null
   source: string
   published_at: number
+  compacted_at: number | null
 }
 
 export interface FileRow {
@@ -190,7 +191,7 @@ export function assertRid(rid: string): string {
 // ---------------------------------------------------------------------------
 
 const RECORD_SELECT = `SELECT record_id, t0, t_end, n_samples, duration_h, n_valid, valid_pct,
-       n_rr, n_nn, mean_sqi, signal_version, events_version, metrics_version, source, published_at
+       n_rr, n_nn, mean_sqi, signal_version, events_version, metrics_version, source, published_at, compacted_at
   FROM records`
 
 const FILE_SELECT = `SELECT record_id, layer, tbl, key, rows, bytes, t0, t_end, version, etag
@@ -352,7 +353,7 @@ function validateFiles(raw: unknown, rid: string): FileRow[] {
   return rows
 }
 
-function validateRecord(raw: unknown, rid: string): Omit<RecordRow, "published_at"> {
+function validateRecord(raw: unknown, rid: string): Omit<RecordRow, "published_at" | "compacted_at"> {
   const where = "record"
   if (!isPlainObject(raw)) {
     throw new HttpError(400, "record 必须是对象", "invalid_body")
@@ -393,6 +394,17 @@ export async function commitRecord(env: Env, rid: string, body: unknown): Promis
   assertRid(rid)
   if (!isPlainObject(body)) {
     throw new HttpError(400, "请求体必须是 JSON 对象", "invalid_body")
+  }
+
+  const existing = await env.DB.prepare(`SELECT compacted_at FROM records WHERE record_id = ?1`)
+    .bind(rid)
+    .first<{ compacted_at: number | null }>()
+  if (existing && existing.compacted_at !== null && existing.compacted_at !== undefined) {
+    throw new HttpError(
+      409,
+      `记录 ${rid} 的派生 Parquet 已压缩进分区文件，不能直接覆盖小文件（请通过 compaction/backfill 替换）`,
+      "already_compacted",
+    )
   }
 
   const record = validateRecord(body.record, rid)

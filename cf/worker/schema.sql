@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS records (
   events_version   TEXT,                   -- rus1.0 | events-2026.10c
   metrics_version  TEXT,                   -- rus1.0 | metrics-2026.10b
   source           TEXT    NOT NULL DEFAULT 'file',   -- file（本地导入） | web-wasm | stream
-  published_at     INTEGER NOT NULL        -- epoch ms；非空 = 该记录已发布、对前端可见
+  published_at     INTEGER NOT NULL,       -- epoch ms；非空 = 该记录已发布、对前端可见
+  compacted_at     INTEGER                 -- epoch ms；非空 = events/metrics 已压进 day=/month= 分区
 );
 
 CREATE TABLE IF NOT EXISTS files (

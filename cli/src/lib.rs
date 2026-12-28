@@ -1,6 +1,7 @@
 pub mod analysis;
 pub mod api;
 pub mod commands;
+pub mod compact_parquet;
 pub mod config;
 pub mod error;
 pub mod http;

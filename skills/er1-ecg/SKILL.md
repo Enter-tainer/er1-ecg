@@ -75,6 +75,8 @@ using `refresh_token`.)*
 | Sleep summary, weekday vs weekend, bedtime buckets | `er1 sleep [--days 30 \| --night YYYY-MM-DD] [--segments] --json` |
 | Workout list or ECG HR zones & post-exercise HR recovery (HRR1/+30m/+1h) | `er1 workouts [--days 30 \| --day YYYY-MM-DD] [--analyze] --json` |
 | List or inspect ECG records & R2 object keys | `er1 records list [--limit 20] --json` / `er1 records show <RID> --json` |
+| Compact per-record Parquets into daily `events` + monthly `metrics` | `er1 compact [--status \| --dry-run \| --min-age-hours 0]` |
+| Full L0 (`signal/*.ecgl0`) → L1/L2 + `daily` materialized view rebuild | `er1 backfill [--dry-run \| --yes] [--no-daily] [-j 8]` |
 | Pull R2 parquet/ECGL0 into local Hive dir for custom DuckDB/Python SQL | `er1 pull [--days 7] [--tables hr_1min,hrv_5min,hourly] [-o .er1-lake] --json` |
 | Download a single R2 object | `er1 blob <r2-key> -o <file>` |
 | Clear local R2 blob cache | `er1 cache clear --json` |

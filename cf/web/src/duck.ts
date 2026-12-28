@@ -250,7 +250,10 @@ async function ensureRegistered(ref: ParquetRef): Promise<void> {
  * 注册一批 parquet 对象并返回可直接塞进 SQL 的 `read_parquet([...])` 片段。
  * 注册是幂等的：同一个 key 只注册一次（重复注册同名会报错）。
  */
-export async function parquetScan(refs: ParquetRef[], opts: { hive?: boolean } = {}): Promise<string> {
+export async function parquetScan(
+  refs: ParquetRef[],
+  opts: { hive?: boolean; unionByName?: boolean } = {},
+): Promise<string> {
   if (!refs.length) throw new Error('parquetScan: 文件列表为空（catalog 里没有该层的对象）');
   // 去重后并发下载：同一批里重复 key 只下一次
   const uniq: ParquetRef[] = [];
@@ -261,9 +264,38 @@ export async function parquetScan(refs: ParquetRef[], opts: { hive?: boolean } =
     uniq.push(r);
   }
   await runPool(uniq, FETCH_CONCURRENCY, ensureRegistered);
-  const list = refs.map((r) => `'${r.key.replace(/'/g, "''")}'`).join(', ');
+  const list = uniq.map((r) => `'${r.key.replace(/'/g, "''")}'`).join(', ');
   const hive = opts.hive === false ? 'false' : 'true';
-  return `read_parquet([${list}], hive_partitioning=${hive})`;
+  const unionByName = opts.unionByName ?? uniq.length > 1;
+  return unionByName
+    ? `read_parquet([${list}], hive_partitioning=${hive}, union_by_name=true)`
+    : `read_parquet([${list}], hive_partitioning=${hive})`;
+}
+
+/** 把 DuckDB 查询结果直接写成 ZSTD Parquet 字节（用于浏览器端 compaction）。 */
+export async function copyQueryToParquet(sql: string, outName = '__compact_out.parquet'): Promise<Uint8Array> {
+  const { db, conn } = await initDuck();
+  const escaped = outName.replace(/'/g, "''");
+  await db.dropFile(outName).catch(() => undefined);
+  try {
+    await conn.query(`COPY (${sql}) TO '${escaped}' (FORMAT PARQUET, COMPRESSION ZSTD)`);
+    const bytes = await db.copyFileToBuffer(outName);
+    return new Uint8Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+  } finally {
+    await db.dropFile(outName).catch(() => undefined);
+  }
+}
+
+/** 释放已注册的虚拟文件，控制浏览器端批量 compaction 的内存占用。 */
+export async function dropVirtualFiles(keys: string[]): Promise<void> {
+  if (!keys.length || !handlePromise) return;
+  const { db } = await initDuck();
+  for (const k of keys) {
+    if (!registered.has(k)) continue;
+    await db.dropFile(k).catch(() => undefined);
+    registered.delete(k);
+  }
+  duckStats.registered = registered.size;
 }
 
 /** 跑一条 SQL，返回普通对象数组（Arrow 的 Proxy 行已拍平）。 */
