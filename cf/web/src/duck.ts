@@ -250,6 +250,16 @@ async function ensureRegistered(ref: ParquetRef): Promise<void> {
  * 注册一批 parquet 对象并返回可直接塞进 SQL 的 `read_parquet([...])` 片段。
  * 注册是幂等的：同一个 key 只注册一次（重复注册同名会报错）。
  */
+const RECORD_ID_PATH_RE = /\/record_id=[^/]+\//;
+
+function readParquetExpr(refs: ParquetRef[], hive: boolean, unionByName: boolean): string {
+  const list = refs.map((r) => `'${r.key.replace(/'/g, "''")}'`).join(', ');
+  const hiveFlag = hive ? 'true' : 'false';
+  return unionByName
+    ? `read_parquet([${list}], hive_partitioning=${hiveFlag}, union_by_name=true)`
+    : `read_parquet([${list}], hive_partitioning=${hiveFlag})`;
+}
+
 export async function parquetScan(
   refs: ParquetRef[],
   opts: { hive?: boolean; unionByName?: boolean } = {},
@@ -264,12 +274,27 @@ export async function parquetScan(
     uniq.push(r);
   }
   await runPool(uniq, FETCH_CONCURRENCY, ensureRegistered);
-  const list = uniq.map((r) => `'${r.key.replace(/'/g, "''")}'`).join(', ');
-  const hive = opts.hive === false ? 'false' : 'true';
+  const wantHive = opts.hive !== false;
   const unionByName = opts.unionByName ?? uniq.length > 1;
-  return unionByName
-    ? `read_parquet([${list}], hive_partitioning=${hive}, union_by_name=true)`
-    : `read_parquet([${list}], hive_partitioning=${hive})`;
+  if (!wantHive) {
+    return readParquetExpr(uniq, false, unionByName);
+  }
+
+  // DuckDB 的 hive_partitioning=true 要求同一次 read_parquet([...]) 内所有路径具有相同的
+  // hive 分区键集合；混读已压缩分区（day=/month=，列内已含 record_id）和未压缩暂存文件
+  // （record_id=R...，靠路径推 record_id）会报 Hive partition mismatch。
+  // 这里按路径形状拆分后用 UNION ALL BY NAME 无缝合流，彻底避免冲突且不泄漏虚拟 day/month 列。
+  const perRecord = uniq.filter((r) => RECORD_ID_PATH_RE.test(r.key));
+  const compacted = uniq.filter((r) => !RECORD_ID_PATH_RE.test(r.key));
+  if (perRecord.length && compacted.length) {
+    const a = readParquetExpr(compacted, false, true);
+    const b = readParquetExpr(perRecord, true, true);
+    return `(SELECT * FROM ${a} UNION ALL BY NAME SELECT * FROM ${b}) AS __pq`;
+  }
+  if (compacted.length) {
+    return readParquetExpr(compacted, false, unionByName);
+  }
+  return readParquetExpr(perRecord, true, unionByName);
 }
 
 /** 把 DuckDB 查询结果直接写成 ZSTD Parquet 字节（用于浏览器端 compaction）。 */

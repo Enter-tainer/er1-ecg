@@ -52,6 +52,10 @@
           </div>
         </div>
         <div id="compact-status" class="probe-body">检查中…</div>
+        <label class="hint" style="display: flex; gap: 6px; align-items: center; margin-top: 8px">
+          <input type="checkbox" id="auto-compact" checked />
+          上传完成后自动整理（把新入库记录合并进按日/按月分区并删除旧小文件）
+        </label>
         <div class="hint" style="margin-top: 6px">
           将未压缩的按记录小 Parquet 合并为单事实源分区（<code>events</code> 按日，<code>hr_1min/hrv_5min/hourly</code> 按月），并原子删除旧小文件；L0 原始波形（<code>signal</code>）保持不变。
         </div>

@@ -441,6 +441,7 @@ async function processJob(job: Job): Promise<void> {
     renderJobs();
     if (!dryRun) {
       await commitRecord(job.rid, body);
+      batchCommittedCount++;
       log(job, `commit 成功：${job.rid}`);
       // 浏览器/Rust 是 daily 的 source of truth：commit 后重算受影响日并整行回写。
       if (!mock && sourceMode() !== 'local') {
@@ -521,9 +522,14 @@ function fileEntry(
   };
 }
 
+let autoCompactRunner: (() => Promise<void>) | null = null;
+let refreshCompactionStatusFn: (() => Promise<void>) | null = null;
+let batchCommittedCount = 0;
+
 async function pump(): Promise<void> {
   if (running) return;
   running = true;
+  batchCommittedCount = 0;
   try {
     for (;;) {
       const job = jobs.find((j) => j.stage === 'pending');
@@ -532,6 +538,15 @@ async function pump(): Promise<void> {
     }
   } finally {
     running = false;
+  }
+
+  if (batchCommittedCount > 0 && !dryRun) {
+    const autoBox = document.querySelector<HTMLInputElement>('#auto-compact');
+    if (autoBox?.checked && autoCompactRunner) {
+      await autoCompactRunner();
+    } else if (refreshCompactionStatusFn) {
+      await refreshCompactionStatusFn();
+    }
   }
 }
 
@@ -730,8 +745,7 @@ function setupCompactionUi(apiOk: boolean): void {
     }
   };
 
-  btnRefresh.addEventListener('click', () => void refreshStatus());
-  btnRun.addEventListener('click', () => {
+  const triggerCompact = async () => {
     if (busy) return;
     busy = true;
     btnRun.disabled = true;
@@ -742,25 +756,28 @@ function setupCompactionUi(apiOk: boolean): void {
       box.innerHTML = logs.slice(-8).map((l) => escapeHtml(l)).join('<br>');
       setStatus(msg);
     };
-    void runBrowserCompaction({
-      minAgeHours: 0,
-      dryRun,
-      onProgress: pushLog,
-    })
-      .then((res) => {
-        pushLog(
-          `${dryRun ? '[演练] ' : ''}整理完成：提交 ${res.commits} 批，消费 ${res.consumedFiles} → 写入 ${res.writtenFiles}，标记记录 ${res.compactedRecords} 条，删除旧 R2 ${res.deletedR2Objects} 个`,
-        );
-      })
-      .catch((e) => {
-        pushLog(`整理失败：${(e as Error).message}`);
-      })
-      .finally(() => {
-        busy = false;
-        btnRefresh.disabled = false;
-        void refreshStatus();
+    try {
+      const res = await runBrowserCompaction({
+        minAgeHours: 0,
+        dryRun,
+        onProgress: pushLog,
       });
-  });
+      pushLog(
+        `${dryRun ? '[演练] ' : ''}整理完成：提交 ${res.commits} 批，消费 ${res.consumedFiles} → 写入 ${res.writtenFiles}，标记记录 ${res.compactedRecords} 条，删除旧 R2 ${res.deletedR2Objects} 个`,
+      );
+    } catch (e) {
+      pushLog(`整理失败：${(e as Error).message}`);
+    } finally {
+      busy = false;
+      btnRefresh.disabled = false;
+      await refreshStatus();
+    }
+  };
+
+  autoCompactRunner = triggerCompact;
+  refreshCompactionStatusFn = refreshStatus;
+  btnRefresh.addEventListener('click', () => void refreshStatus());
+  btnRun.addEventListener('click', () => void triggerCompact());
 
   void refreshStatus();
 }

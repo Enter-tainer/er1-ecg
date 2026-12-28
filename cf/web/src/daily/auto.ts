@@ -179,7 +179,7 @@ async function loadHourly(cat: Catalog, records: RecordRow[]): Promise<{
       tachy: new Float32Array(),
     };
   }
-  const scan = await parquetScan(refs, { hive: true, unionByName: true });
+  const scan = await parquetScan(refs, { hive: false, unionByName: true });
   const aIso = new Date(startMs - 3600_000).toISOString();
   const bIso = new Date(endMs + 3600_000).toISOString();
   const rows = await query(
@@ -212,7 +212,7 @@ async function loadHourly(cat: Catalog, records: RecordRow[]): Promise<{
 async function loadHr1(cat: Catalog): Promise<{ tMs: Float64Array; hr: Float32Array }> {
   const refs = refsOf(filesCovering(cat, 'metrics', 'hr_1min'));
   if (!refs.length) return { tMs: new Float64Array(), hr: new Float32Array() };
-  const scan = await parquetScan(refs, { hive: true, unionByName: true });
+  const scan = await parquetScan(refs, { hive: false, unionByName: true });
   const rows = await query(
     `SELECT CAST(epoch_ms(ts) AS DOUBLE) AS t, CAST(mean_hr AS DOUBLE) AS hr FROM ${scan}`,
   );
