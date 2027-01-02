@@ -7,4 +7,4 @@ description = "原生命令行：ER1 .dat → parquet 目录（回刷 R2 / golde
 
 [dependencies]
 ecg-core = { path = "../ecg-core" }
-parquet = { version = "57", default-features = false, features = ["zstd", "snap"] }
+parquet = { version = "60", default-features = false, features = ["zstd", "snap"] }
